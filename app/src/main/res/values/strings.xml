@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Кряшенская (Ильминский)</string>
+    <string name="ime_name">Кряшенская (Ильминский)</string>
+    <string name="subtype_kryashen">Кряшенский</string>
+    <string name="subtype_english">English</string>
+    <string name="setup_subtitle">Системная клавиатура с алфавитом Н. И. Ильминского и английской раскладкой.</string>
+    <string name="btn_enable_ime">1. Включить клавиатуру в настройках</string>
+    <string name="btn_select_ime">2. Выбрать клавиатуру</string>
+    <string name="status_enabled">Статус: включена в системе</string>
+    <string name="status_disabled">Статус: не включена в настройках</string>
+    <string name="test_input_hint">Поле для проверки ввода (удерживайте а, о, у, н, ы, е, и, ф, в)…</string>
+    <string name="guide_title">Специфические буквы (долгое нажатие)</string>
+    <string name="guide_body">Кряшенские буквы:
+а → ӓ / Ӓ
+о → ӧ / Ӧ
+у → ӱ / Ӱ
+н → ҥ / Ҥ
+ы → ӹ / Ӹ
+
+Дореволюционные буквы:
+е → ѣ / Ѣ (также ё / Ё)
+и → і / І
+ф → ѳ / Ѳ
+в → ѵ / Ѵ
+
+Дополнительно:
+ь → ъ / Ъ
+🌐 — переключение Кряшенский / English
+Долгое нажатие 🌐 — выбор другой клавиатуры
+Свайп по пробелу — перемещение курсора</string>
+</resources>
