@@ -1,4 +1,4 @@
-package ru.kryashen.ilminsky.keyboard
+﻿package ru.kryashen.ilminsky.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -299,7 +299,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
                     popupHelper.showKeyPreview(v, keyLeft, kbWidth, displayChar)
 
                     if (spec.popupChars.isNotEmpty()) {
-                        cancelLongPress()
+                        cancelPendingLongPress()
                         val popupList = spec.popupChars.map { formatKeyText(it, isLetter) }
                         val runnable = Runnable {
                             performKeyHaptic(v, HapticFeedbackConstants.LONG_PRESS)
@@ -320,7 +320,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    cancelLongPress()
+                    cancelPendingLongPress()
                     v.isPressed = false
                     val committed = if (popupHelper.isCharsPopupShowing()) {
                         popupHelper.getSelectedChar()
@@ -340,7 +340,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
-                    cancelLongPress()
+                    cancelPendingLongPress()
                     v.isPressed = false
                     popupHelper.dismissAll()
                     true
@@ -449,7 +449,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
                     longPressHandled = false
                     performKeyHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP)
 
-                    cancelLongPress()
+                    cancelPendingLongPress()
                     val runnable = Runnable {
                         longPressHandled = true
                         v.isPressed = false
@@ -462,7 +462,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    cancelLongPress()
+                    cancelPendingLongPress()
                     v.isPressed = false
                     if (!longPressHandled) {
                         language = if (language == Language.KRYASHEN) Language.ENGLISH else Language.KRYASHEN
@@ -474,7 +474,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
-                    cancelLongPress()
+                    cancelPendingLongPress()
                     v.isPressed = false
                     true
                 }
@@ -528,7 +528,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
         view.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)
     }
 
-    private fun cancelLongPress() {
+    private fun cancelPendingLongPress() {
         activeLongPressRunnable?.let { handler.removeCallbacks(it) }
         activeLongPressRunnable = null
     }
@@ -539,7 +539,7 @@ class KryashenKeyboardView(context: Context) : LinearLayout(context) {
     }
 
     private fun cancelTimers() {
-        cancelLongPress()
+        cancelPendingLongPress()
         cancelBackspaceRepeat()
     }
 
