@@ -110,9 +110,28 @@ class SetupActivity : AppCompatActivity() {
         }
 
         val swToolbar = findViewById<SwitchCompat>(R.id.swToolbar)
+        val swSuggestions = findViewById<SwitchCompat>(R.id.swSuggestions)
+        val swAutocorrect = findViewById<SwitchCompat>(R.id.swAutocorrect)
+
         swToolbar.isChecked = cfg.showToolbar
+        swSuggestions.isChecked = cfg.suggestionsEnabled
+        swAutocorrect.isChecked = cfg.autocorrectEnabled
+        swSuggestions.isEnabled = cfg.showToolbar
+        swAutocorrect.isEnabled = cfg.showToolbar && cfg.suggestionsEnabled
+
         swToolbar.setOnCheckedChangeListener { _, isChecked ->
             settings.setShowToolbar(isChecked)
+            swSuggestions.isEnabled = isChecked
+            swAutocorrect.isEnabled = isChecked && swSuggestions.isChecked
+        }
+
+        swSuggestions.setOnCheckedChangeListener { _, isChecked ->
+            settings.setSuggestionsEnabled(isChecked)
+            swAutocorrect.isEnabled = swToolbar.isChecked && isChecked
+        }
+
+        swAutocorrect.setOnCheckedChangeListener { _, isChecked ->
+            settings.setAutocorrectEnabled(isChecked)
         }
 
         val swMaterialYou = findViewById<SwitchCompat>(R.id.swMaterialYou)

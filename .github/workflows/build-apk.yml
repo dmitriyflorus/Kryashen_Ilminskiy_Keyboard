@@ -24,11 +24,29 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build APK (Signed Release if secrets set, else Debug)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Decoding release keystore..."
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > app/release.keystore
+            export KEYSTORE_FILE="$PWD/app/release.keystore"
+            echo "Building signed release APK..."
+            gradle assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk Kryashen-Ilminsky-Keyboard.apk
+          else
+            echo "::warning::Release signing secrets are missing or incomplete; building debug APK instead."
+            gradle assembleDebug --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk Kryashen-Ilminsky-Keyboard.apk
+          fi
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Kryashen-Ilminsky-Keyboard.apk
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f app/release.keystore
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

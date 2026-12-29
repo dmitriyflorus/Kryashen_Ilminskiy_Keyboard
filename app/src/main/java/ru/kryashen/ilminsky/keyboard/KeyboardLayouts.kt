@@ -63,8 +63,29 @@ object KeyboardLayouts {
         "\u0451" to "\u0401"  // ё -> Ё
     )
 
+    private val ilminskyLowerCharMap = mapOf(
+        '\u04d2' to '\u04d3', // Ӓ -> ӓ
+        '\u04e6' to '\u04e7', // Ӧ -> ӧ
+        '\u04f0' to '\u04f1', // Ӱ -> ӱ
+        '\u04a4' to '\u04a5', // Ҥ -> ҥ
+        '\u04f8' to '\u04f9', // Ӹ -> ӹ
+        '\u0462' to '\u0463', // Ѣ -> ѣ
+        '\u0406' to '\u0456', // І -> і
+        '\u0472' to '\u0473', // Ѳ -> ѳ
+        '\u0474' to '\u0475', // Ѵ -> ѵ
+        '\u0401' to '\u0451'  // Ё -> ё
+    )
+
     fun toUpper(value: String): String {
         return ilminskyUpperMap[value] ?: value.uppercase(Locale.ROOT)
+    }
+
+    fun toLower(value: String): String {
+        val sb = StringBuilder(value.length)
+        for (ch in value) {
+            sb.append(ilminskyLowerCharMap[ch] ?: ch.lowercaseChar())
+        }
+        return sb.toString()
     }
 
     private fun charKey(
@@ -83,7 +104,6 @@ object KeyboardLayouts {
         )
     }
 
-    // Gboard-compatible digit keys with fraction & superscript popups
     private fun gboardDigitKeys(showHint: Boolean = false): List<KeySpec> {
         return listOf(
             charKey("1", listOf("¹", "½", "⅓", "¼", "⅛"), showHint = showHint),
@@ -264,7 +284,6 @@ object KeyboardLayouts {
         return listOf(numberRowCompact, row1, row2, row3, lettersBottomRow(Language.ENGLISH, enterLabel))
     }
 
-    // Exact Gboard Symbols 1 (?123) layout
     private fun getSymbols1Rows(language: Language, enterLabel: String): List<RowSpec> {
         val row1 = RowSpec(keys = gboardDigitKeys(showHint = false))
 
@@ -307,7 +326,6 @@ object KeyboardLayouts {
         return listOf(row1, row2, row3, bottom)
     }
 
-    // Exact Gboard Symbols 2 (=\<) layout
     private fun getSymbols2Rows(language: Language, enterLabel: String): List<RowSpec> {
         val row1 = RowSpec(
             keys = listOf(
@@ -363,7 +381,6 @@ object KeyboardLayouts {
         return listOf(row1, row2, row3, bottom)
     }
 
-    // Gboard-style 3x4 Numpad
     private fun getNumpadRows(language: Language, enterLabel: String): List<RowSpec> {
         val lettersLabel = if (language == Language.KRYASHEN) "АБВ" else "ABC"
         val row1 = RowSpec(

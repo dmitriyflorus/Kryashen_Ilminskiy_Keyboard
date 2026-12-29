@@ -163,6 +163,25 @@
                 android:textSize="14sp" />
 
             <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swSuggestions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/setting_suggestions"
+                android:textColor="@color/setup_text_primary"
+                android:textSize="14sp" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swAutocorrect"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:paddingStart="16dp"
+                android:text="@string/setting_autocorrect"
+                android:textColor="@color/setup_text_primary"
+                android:textSize="14sp" />
+
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/swMaterialYou"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

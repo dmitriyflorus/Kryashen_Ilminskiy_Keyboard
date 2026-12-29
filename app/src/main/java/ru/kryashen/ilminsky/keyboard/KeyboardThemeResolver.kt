@@ -113,16 +113,28 @@ object KeyboardThemeResolver {
         }
     }
 
-    fun makeKeyDrawable(normalColor: Int, pressedColor: Int, radiusPx: Float): Drawable {
+    fun makeKeyDrawable(
+        normalColor: Int,
+        pressedColor: Int,
+        radiusPx: Float,
+        strokeWidthPx: Int = 0,
+        strokeColor: Int = 0
+    ): Drawable {
         val pressed = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
             setColor(pressedColor)
+            if (strokeWidthPx > 0) {
+                setStroke(strokeWidthPx, strokeColor)
+            }
         }
         val normal = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
             setColor(normalColor)
+            if (strokeWidthPx > 0) {
+                setStroke(strokeWidthPx, strokeColor)
+            }
         }
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)

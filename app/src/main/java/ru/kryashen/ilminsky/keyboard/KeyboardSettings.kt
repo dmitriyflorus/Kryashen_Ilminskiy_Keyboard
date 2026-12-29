@@ -10,6 +10,8 @@ data class KeyboardConfig(
     val swipeUpForAccent: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
     val showToolbar: Boolean = true,
+    val suggestionsEnabled: Boolean = true,
+    val autocorrectEnabled: Boolean = true,
     val materialYouEnabled: Boolean = true,
     val yatFirstOnE: Boolean = true
 )
@@ -27,6 +29,8 @@ class KeyboardSettings(context: Context) {
             swipeUpForAccent = prefs.getBoolean(KEY_SWIPE_UP, true),
             doubleSpacePeriod = prefs.getBoolean(KEY_DOUBLE_SPACE, true),
             showToolbar = prefs.getBoolean(KEY_TOOLBAR, true),
+            suggestionsEnabled = prefs.getBoolean(KEY_SUGGESTIONS, true),
+            autocorrectEnabled = prefs.getBoolean(KEY_AUTOCORRECT, true),
             materialYouEnabled = prefs.getBoolean(KEY_MATERIAL_YOU, true),
             yatFirstOnE = prefs.getBoolean(KEY_YAT_FIRST, true)
         )
@@ -56,6 +60,14 @@ class KeyboardSettings(context: Context) {
         prefs.edit().putBoolean(KEY_TOOLBAR, enabled).apply()
     }
 
+    fun setSuggestionsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SUGGESTIONS, enabled).apply()
+    }
+
+    fun setAutocorrectEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTOCORRECT, enabled).apply()
+    }
+
     fun setMaterialYouEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MATERIAL_YOU, enabled).apply()
     }
@@ -72,6 +84,8 @@ class KeyboardSettings(context: Context) {
         private const val KEY_SWIPE_UP = "swipe_up_accent"
         private const val KEY_DOUBLE_SPACE = "double_space_period"
         private const val KEY_TOOLBAR = "show_toolbar"
+        private const val KEY_SUGGESTIONS = "suggestions_enabled"
+        private const val KEY_AUTOCORRECT = "autocorrect_enabled"
         private const val KEY_MATERIAL_YOU = "material_you_enabled"
         private const val KEY_YAT_FIRST = "yat_first_on_e"
     }

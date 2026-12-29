@@ -9,3 +9,8 @@
 .externalNativeBuild
 .cxx
 *.apk
+*.jks
+*.keystore
+*.b64
+signing.properties
+release-key.txt

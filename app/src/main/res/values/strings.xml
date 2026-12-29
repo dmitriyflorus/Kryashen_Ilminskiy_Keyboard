@@ -4,12 +4,12 @@
     <string name="ime_name">Кряшенская (Ильминский)</string>
     <string name="subtype_kryashen">Кряшенский</string>
     <string name="subtype_english">English</string>
-    <string name="setup_subtitle">Системная клавиатура с алфавитом Н. И. Ильминского, раскладкой символов Gboard, цифровым блоком и настройками.</string>
+    <string name="setup_subtitle">Системная клавиатура с алфавитом Н. И. Ильминского, раскладкой Gboard, буфером обмена и подсказками слов.</string>
     <string name="btn_enable_ime">1. Включить клавиатуру в настройках</string>
     <string name="btn_select_ime">2. Выбрать клавиатуру</string>
     <string name="status_enabled">Статус: включена в системе</string>
     <string name="status_disabled">Статус: не включена в настройках</string>
-    <string name="test_input_hint">Поле для проверки ввода (удержание или свайп вверх по а, о, у, н, ы, е, и, ф, в)…</string>
+    <string name="test_input_hint">Поле для проверки ввода (подсказки, опечатки, удержание или свайп вверх)…</string>
 
     <string name="settings_title">Настройки клавиатуры</string>
     <string name="setting_key_height">Высота клавиш: %1$d%%</string>
@@ -17,7 +17,9 @@
     <string name="setting_haptic">Виброотклик клавиш</string>
     <string name="setting_swipe_up">Свайп вверх по клавише для быстрого ввода спецбуквы</string>
     <string name="setting_double_space">Двойной пробел вставляет точку и пробел (. )</string>
-    <string name="setting_toolbar">Верхняя панель (буфер обмена и быстрые символы)</string>
+    <string name="setting_toolbar">Верхняя панель (буфер обмена, подсказки, символы)</string>
+    <string name="setting_suggestions">Подсказки слов и опечаток (Trie)</string>
+    <string name="setting_autocorrect">Автозамена опечаток по пробелу (Backspace отменяет)</string>
     <string name="setting_material_you">Динамические цвета Material You (Android 12+)</string>
     <string name="setting_e_priority">Первая буква на клавише «е»</string>
     <string name="setting_e_yat">ѣ (ять) первой, ё второй</string>
@@ -25,8 +27,10 @@
 
     <string name="clipboard_title">Буфер обмена</string>
     <string name="clipboard_empty">История буфера обмена пуста</string>
-    <string name="clipboard_clear">Очистить</string>
+    <string name="clipboard_clear_count">Очистить (%1$d)</string>
     <string name="clipboard_back">Клавиатура</string>
+    <string name="clipboard_pin_desc">Закрепить</string>
+    <string name="clipboard_delete_desc">Удалить</string>
 
     <string name="guide_title">Управление и жесты</string>
     <string name="guide_body">Кряшенские буквы (долгое нажатие или свайп вверх):
@@ -35,11 +39,13 @@
 Дореволюционные буквы:
 е → ѣ / Ѣ (и ё / Ё)   и → і / І   ф → ѳ / Ѳ   в → ѵ / Ѵ   ь → ъ / Ъ
 
-Жесты:
-• Свайп вверх по клавише — мгновенный ввод первой спецбуквы
-• Свайп влево по ⌫ — удаление словами
-• Двойной тап по пробелу — точка и пробел
-• Свайп по пробелу — перемещение курсора
-• 🌐 — Кряшенский / English (удержание — выбор другой клавиатуры)
-• 12/34 на слоях символов — цифровой блок (Numpad)</string>
+Буфер обмена (📋):
+• Нажатие по тексту — вставить
+• 📌 или удержание — закрепить (не удаляется при очистке)
+• ✕ — удалить одну запись
+
+Подсказки и автозамена:
+• Во время набора в верхней панели отображаются 3 подсказки
+• Слова со спецбуквами (ӓ, ӧ, ӱ, ҥ, ӹ, ѣ, і, ѳ, ѵ) не заменяются автоматически
+• Нажатие ⌫ сразу после автозамены возвращает исходное слово</string>
 </resources>

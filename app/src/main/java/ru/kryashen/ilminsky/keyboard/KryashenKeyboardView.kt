@@ -2,6 +2,7 @@ package ru.kryashen.ilminsky.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -33,7 +34,10 @@ class KryashenKeyboardView(
         fun onOpenImePicker()
         fun onMoveCursor(delta: Int)
         fun onOpenSettings()
-        fun onClearClipboardHistory()
+        fun onTogglePinClipboardItem(id: Long)
+        fun onDeleteClipboardItem(id: Long)
+        fun onClearUnpinnedClipboard()
+        fun onSuggestionSelected(suggestion: String)
     }
 
     private data class BoundKeyView(
@@ -52,7 +56,9 @@ class KryashenKeyboardView(
     private var shiftState: ShiftState = ShiftState.OFF
     private var enterLabel: String = "↵"
     private var showingClipboardPanel: Boolean = false
-    private var clipboardHistory: List<String> = emptyList()
+    private var clipboardEntries: List<ClipboardEntry> = emptyList()
+    private var suggestions: List<WordSuggester.Suggestion> = emptyList()
+    private var toolbarMiddleContainer: LinearLayout? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val popupHelper = KeyboardPopupHelper(context, palette)
@@ -89,13 +95,28 @@ class KryashenKeyboardView(
         rebuildView()
     }
 
-    fun setClipboardHistory(items: List<String>) {
-        if (clipboardHistory != items) {
-            clipboardHistory = items
-            if (config.showToolbar || showingClipboardPanel) {
+    fun setClipboardEntries(items: List<ClipboardEntry>) {
+        if (clipboardEntries != items) {
+            clipboardEntries = items
+            if (showingClipboardPanel) {
                 rebuildView()
+            } else if (config.showToolbar && suggestions.isEmpty()) {
+                updateToolbarMiddleContent()
             }
         }
+    }
+
+    fun setSuggestions(items: List<WordSuggester.Suggestion>) {
+        if (suggestions != items) {
+            suggestions = items
+            if (config.showToolbar && !showingClipboardPanel) {
+                updateToolbarMiddleContent()
+            }
+        }
+    }
+
+    fun resetSpaceDoubleTap() {
+        lastSpaceTapTime = 0L
     }
 
     fun setLanguage(newLanguage: Language) {
@@ -160,6 +181,7 @@ class KryashenKeyboardView(
         dismissPopups()
         removeAllViews()
         boundKeys.clear()
+        toolbarMiddleContainer = null
 
         if (config.showToolbar) {
             addView(buildToolbarView())
@@ -213,7 +235,7 @@ class KryashenKeyboardView(
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(palette.toolbarBackground)
             setPadding(dp(4), dp(3), dp(4), dp(3))
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(38))
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(40))
         }
 
         val clipBtn = createToolbarButton(
@@ -225,12 +247,84 @@ class KryashenKeyboardView(
         }
         bar.addView(clipBtn)
 
-        val scroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
+        val middle = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
                 leftMargin = dp(4)
                 rightMargin = dp(4)
             }
+        }
+        toolbarMiddleContainer = middle
+        bar.addView(middle)
+        updateToolbarMiddleContent()
+
+        val settingsBtn = createToolbarButton(text = "⚙", active = false) {
+            listener?.onOpenSettings()
+        }
+        bar.addView(settingsBtn)
+
+        return bar
+    }
+
+    private fun updateToolbarMiddleContent() {
+        val middle = toolbarMiddleContainer ?: return
+        middle.removeAllViews()
+
+        val showSugs = !showingClipboardPanel &&
+            config.suggestionsEnabled &&
+            mode == KeyboardMode.LETTERS &&
+            suggestions.isNotEmpty()
+
+        if (showSugs) {
+            val count = suggestions.size.coerceAtMost(3)
+            for (i in 0 until count) {
+                val item = suggestions[i]
+                if (i > 0) {
+                    val divider = View(context).apply {
+                        setBackgroundColor(palette.popupBorder)
+                        alpha = 0.55f
+                        layoutParams = LayoutParams(dp(1), dp(20))
+                    }
+                    middle.addView(divider)
+                }
+
+                val isHighlightedAuto = item.isAutocorrect && config.autocorrectEnabled
+                val slot = TextView(context).apply {
+                    text = item.text
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    typeface = if (isHighlightedAuto) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(if (isHighlightedAuto) palette.keyActionBg else palette.keyText)
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
+                    background = KeyboardThemeResolver.makeKeyDrawable(
+                        normalColor = if (isHighlightedAuto) palette.chipBackground else 0x00000000,
+                        pressedColor = palette.keyBgPressed,
+                        radiusPx = dp(8).toFloat()
+                    )
+                    layoutParams = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                        if (isHighlightedAuto) {
+                            leftMargin = dp(2)
+                            rightMargin = dp(2)
+                        }
+                    }
+                    setOnClickListener {
+                        performKeyHaptic(it, HapticFeedbackConstants.KEYBOARD_TAP)
+                        lastSpaceTapTime = 0L
+                        listener?.onSuggestionSelected(item.text)
+                    }
+                }
+                middle.addView(slot)
+            }
+            return
+        }
+
+        // Default toolbar strip: latest clip chip + quick symbols
+        val scroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
 
         val strip = LinearLayout(context).apply {
@@ -238,22 +332,25 @@ class KryashenKeyboardView(
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val latestClip = clipboardHistory.firstOrNull()
-        if (!latestClip.isNullOrBlank()) {
-            val preview = latestClip.replace(Regex("\\s+"), " ").trim()
+        val topClip = clipboardEntries.firstOrNull()
+        if (topClip != null && topClip.text.isNotBlank()) {
+            val cleanPreview = topClip.text.replace(Regex("\\s+"), " ").trim()
+            val displayText = if (topClip.pinned) "📌 $cleanPreview" else cleanPreview
             val chip = TextView(context).apply {
-                text = preview
+                text = displayText
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                maxWidth = dp(170)
+                maxWidth = dp(175)
                 gravity = Gravity.CENTER_VERTICAL
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTextColor(palette.keyText)
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 background = KeyboardThemeResolver.makeKeyDrawable(
-                    palette.chipBackground,
-                    palette.keyBgPressed,
-                    dp(14).toFloat()
+                    normalColor = palette.chipBackground,
+                    pressedColor = palette.keyBgPressed,
+                    radiusPx = dp(14).toFloat(),
+                    strokeWidthPx = if (topClip.pinned) dp(1) else 0,
+                    strokeColor = palette.keyActionBg
                 )
                 layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(30)).apply {
                     rightMargin = dp(5)
@@ -261,7 +358,7 @@ class KryashenKeyboardView(
                 setOnClickListener {
                     performKeyHaptic(it, HapticFeedbackConstants.KEYBOARD_TAP)
                     lastSpaceTapTime = 0L
-                    listener?.onCommitText(latestClip)
+                    listener?.onCommitText(topClip.text)
                 }
             }
             strip.addView(chip)
@@ -294,14 +391,7 @@ class KryashenKeyboardView(
         }
 
         scroll.addView(strip)
-        bar.addView(scroll)
-
-        val settingsBtn = createToolbarButton(text = "⚙", active = false) {
-            listener?.onOpenSettings()
-        }
-        bar.addView(settingsBtn)
-
-        return bar
+        middle.addView(scroll)
     }
 
     private fun createToolbarButton(text: String, active: Boolean, onClick: () -> Unit): TextView {
@@ -326,7 +416,7 @@ class KryashenKeyboardView(
     }
 
     private fun buildClipboardPanelView(): View {
-        val panelHeight = scaledDp(230)
+        val panelHeight = scaledDp(234)
         val wrapper = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(6), dp(6), dp(6), dp(4))
@@ -342,14 +432,16 @@ class KryashenKeyboardView(
         val title = TextView(context).apply {
             text = context.getString(R.string.clipboard_title)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(palette.keyText)
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
         header.addView(title)
 
-        if (clipboardHistory.isNotEmpty()) {
+        val unpinnedCount = clipboardEntries.count { !it.pinned }
+        if (unpinnedCount > 0) {
             val clearBtn = TextView(context).apply {
-                text = context.getString(R.string.clipboard_clear)
+                text = context.getString(R.string.clipboard_clear_count, unpinnedCount)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTextColor(palette.keyHintText)
                 setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -363,7 +455,7 @@ class KryashenKeyboardView(
                 }
                 setOnClickListener {
                     performKeyHaptic(it, HapticFeedbackConstants.KEYBOARD_TAP)
-                    listener?.onClearClipboardHistory()
+                    listener?.onClearUnpinnedClipboard()
                 }
             }
             header.addView(clearBtn)
@@ -388,7 +480,7 @@ class KryashenKeyboardView(
         header.addView(backBtn)
         wrapper.addView(header)
 
-        if (clipboardHistory.isEmpty()) {
+        if (clipboardEntries.isEmpty()) {
             val emptyTv = TextView(context).apply {
                 text = context.getString(R.string.clipboard_empty)
                 gravity = Gravity.CENTER
@@ -406,31 +498,94 @@ class KryashenKeyboardView(
             val listLayout = LinearLayout(context).apply {
                 orientation = VERTICAL
             }
-            for (clip in clipboardHistory) {
-                val itemView = TextView(context).apply {
-                    text = clip.trim()
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTextColor(palette.keyText)
-                    setPadding(dp(12), dp(9), dp(12), dp(9))
-                    background = KeyboardThemeResolver.makeKeyDrawable(
-                        palette.keyBg,
-                        palette.keyBgPressed,
-                        dp(8).toFloat()
+            for (entry in clipboardEntries) {
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(6), dp(6), dp(6))
+                    background = KeyboardThemeResolver.makeSolidDrawable(
+                        color = palette.keyBg,
+                        radiusPx = dp(8).toFloat(),
+                        strokeWidthPx = if (entry.pinned) dp(1) else 0,
+                        strokeColor = palette.keyActionBg
                     )
                     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                         bottomMargin = dp(5)
                     }
+                }
+
+                val textView = TextView(context).apply {
+                    text = entry.text.trim()
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(palette.keyText)
+                    setPadding(dp(2), dp(3), dp(6), dp(3))
+                    layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
                         performKeyHaptic(it, HapticFeedbackConstants.KEYBOARD_TAP)
                         lastSpaceTapTime = 0L
-                        listener?.onCommitText(clip)
+                        listener?.onCommitText(entry.text)
                         showingClipboardPanel = false
                         rebuildView()
                     }
+                    setOnLongClickListener {
+                        performKeyHaptic(it, HapticFeedbackConstants.LONG_PRESS)
+                        listener?.onTogglePinClipboardItem(entry.id)
+                        true
+                    }
                 }
-                listLayout.addView(itemView)
+                row.addView(textView)
+
+                val pinBtn = TextView(context).apply {
+                    text = "📌"
+                    contentDescription = context.getString(R.string.clipboard_pin_desc)
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    alpha = if (entry.pinned) 1f else 0.55f
+                    background = if (entry.pinned) {
+                        KeyboardThemeResolver.makeKeyDrawable(
+                            palette.keyActionBg,
+                            palette.keyActionBgPressed,
+                            dp(7).toFloat()
+                        )
+                    } else {
+                        KeyboardThemeResolver.makeKeyDrawable(
+                            palette.keyFuncBg,
+                            palette.keyFuncBgPressed,
+                            dp(7).toFloat()
+                        )
+                    }
+                    layoutParams = LayoutParams(dp(32), dp(32)).apply {
+                        rightMargin = dp(4)
+                    }
+                    setOnClickListener {
+                        performKeyHaptic(it, HapticFeedbackConstants.KEYBOARD_TAP)
+                        listener?.onTogglePinClipboardItem(entry.id)
+                    }
+                }
+                row.addView(pinBtn)
+
+                val delBtn = TextView(context).apply {
+                    text = "✕"
+                    contentDescription = context.getString(R.string.clipboard_delete_desc)
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(palette.keyText)
+                    background = KeyboardThemeResolver.makeKeyDrawable(
+                        palette.keyFuncBg,
+                        palette.keyFuncBgPressed,
+                        dp(7).toFloat()
+                    )
+                    layoutParams = LayoutParams(dp(32), dp(32))
+                    setOnClickListener {
+                        performKeyHaptic(it, HapticFeedbackConstants.KEYBOARD_TAP)
+                        listener?.onDeleteClipboardItem(entry.id)
+                    }
+                }
+                row.addView(delBtn)
+
+                listLayout.addView(row)
             }
             scrollView.addView(listLayout)
             wrapper.addView(scrollView)

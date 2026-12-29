@@ -83,7 +83,6 @@ class KeyboardPopupHelper(
             previewPopup = popup
             previewTextView = tv
         } catch (_: Exception) {
-            // Window may be detaching
         }
     }
 
@@ -191,13 +190,9 @@ class KeyboardPopupHelper(
         }
     }
 
-    fun getSelectedChar(): String? {
-        return currentChars.getOrNull(selectedIndex)
-    }
+    fun getSelectedChar(): String? = currentChars.getOrNull(selectedIndex)
 
-    fun isCharsPopupShowing(): Boolean {
-        return charsPopup?.isShowing == true
-    }
+    fun isCharsPopupShowing(): Boolean = charsPopup?.isShowing == true
 
     fun dismissPreview() {
         try {
