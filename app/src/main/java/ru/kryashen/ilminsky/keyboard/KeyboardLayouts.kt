@@ -10,7 +10,8 @@ enum class Language {
 enum class KeyboardMode {
     LETTERS,
     SYMBOLS_1,
-    SYMBOLS_2
+    SYMBOLS_2,
+    NUMPAD
 }
 
 enum class ShiftState {
@@ -26,6 +27,7 @@ enum class KeyType {
     MODE_SYMBOLS,
     MODE_SYMBOLS_ALT,
     MODE_LETTERS,
+    MODE_NUMPAD,
     LANG_SWITCH,
     SPACE,
     ENTER
@@ -42,7 +44,7 @@ data class KeySpec(
 
 data class RowSpec(
     val keys: List<KeySpec>,
-    val isNumberRow: Boolean = false,
+    val isCompactRow: Boolean = false,
     val horizontalInsetFraction: Float = 0f
 )
 
@@ -81,39 +83,35 @@ object KeyboardLayouts {
         )
     }
 
-    private val numberRow = RowSpec(
-        isNumberRow = true,
-        keys = listOf(
-            charKey("1", listOf("!", "¹"), showHint = false),
-            charKey("2", listOf("\"", "²", "«", "»"), showHint = false),
-            charKey("3", listOf("№", "³"), showHint = false),
-            charKey("4", listOf(";", "$"), showHint = false),
-            charKey("5", listOf("%", "‰"), showHint = false),
-            charKey("6", listOf(":"), showHint = false),
-            charKey("7", listOf("?"), showHint = false),
-            charKey("8", listOf("*", "\u20bd"), showHint = false), // * and ₽
-            charKey("9", listOf("("), showHint = false),
-            charKey("0", listOf(")", "°"), showHint = false)
+    // Gboard-compatible digit keys with fraction & superscript popups
+    private fun gboardDigitKeys(showHint: Boolean = false): List<KeySpec> {
+        return listOf(
+            charKey("1", listOf("¹", "½", "⅓", "¼", "⅛"), showHint = showHint),
+            charKey("2", listOf("²", "⅔"), showHint = showHint),
+            charKey("3", listOf("³", "¾", "⅜"), showHint = showHint),
+            charKey("4", listOf("⁴"), showHint = showHint),
+            charKey("5", listOf("⁵", "⅝"), showHint = showHint),
+            charKey("6", listOf("⁶"), showHint = showHint),
+            charKey("7", listOf("⁷", "⅞"), showHint = showHint),
+            charKey("8", listOf("⁸"), showHint = showHint),
+            charKey("9", listOf("⁹"), showHint = showHint),
+            charKey("0", listOf("⁰", "ⁿ", "∅"), showHint = showHint)
         )
+    }
+
+    private val numberRowCompact = RowSpec(
+        isCompactRow = true,
+        keys = gboardDigitKeys(showHint = false)
     )
 
-    private fun bottomRow(
+    private fun lettersBottomRow(
         language: Language,
-        mode: KeyboardMode,
         enterLabel: String
     ): RowSpec {
-        val leftKey = if (mode == KeyboardMode.LETTERS) {
-            KeySpec(label = "1#?", type = KeyType.MODE_SYMBOLS, weight = 1.45f)
-        } else {
-            val lettersLabel = if (language == Language.KRYASHEN) "АБВ" else "ABC"
-            KeySpec(label = lettersLabel, type = KeyType.MODE_LETTERS, weight = 1.45f)
-        }
-
         val spaceLabel = if (language == Language.KRYASHEN) "Кряшенский" else "English"
-
         return RowSpec(
             keys = listOf(
-                leftKey,
+                KeySpec(label = "?123", type = KeyType.MODE_SYMBOLS, weight = 1.45f),
                 KeySpec(label = "🌐", type = KeyType.LANG_SWITCH, weight = 1.0f),
                 charKey(",", listOf(";", "«", "»", "—"), showHint = false, weight = 0.85f),
                 KeySpec(label = spaceLabel, output = " ", type = KeyType.SPACE, weight = 4.35f),
@@ -123,30 +121,58 @@ object KeyboardLayouts {
         )
     }
 
+    private fun symbolsBottomRow(
+        language: Language,
+        enterLabel: String,
+        leftPunct: KeySpec,
+        rightPunct: KeySpec
+    ): RowSpec {
+        val lettersLabel = if (language == Language.KRYASHEN) "АБВ" else "ABC"
+        val spaceLabel = if (language == Language.KRYASHEN) "Кряшенский" else "English"
+        return RowSpec(
+            keys = listOf(
+                KeySpec(label = lettersLabel, type = KeyType.MODE_LETTERS, weight = 1.5f),
+                leftPunct,
+                KeySpec(label = "12\n34", type = KeyType.MODE_NUMPAD, weight = 1.05f),
+                KeySpec(label = spaceLabel, output = " ", type = KeyType.SPACE, weight = 4.1f),
+                rightPunct,
+                KeySpec(label = enterLabel, type = KeyType.ENTER, weight = 1.5f)
+            )
+        )
+    }
+
     fun getRows(
         language: Language,
         mode: KeyboardMode,
-        enterLabel: String
+        enterLabel: String,
+        yatFirstOnE: Boolean
     ): List<RowSpec> {
         return when (mode) {
             KeyboardMode.LETTERS -> when (language) {
-                Language.KRYASHEN -> getKryashenRows(enterLabel)
+                Language.KRYASHEN -> getKryashenRows(enterLabel, yatFirstOnE)
                 Language.ENGLISH -> getEnglishRows(enterLabel)
             }
             KeyboardMode.SYMBOLS_1 -> getSymbols1Rows(language, enterLabel)
             KeyboardMode.SYMBOLS_2 -> getSymbols2Rows(language, enterLabel)
+            KeyboardMode.NUMPAD -> getNumpadRows(language, enterLabel)
         }
     }
 
-    private fun getKryashenRows(enterLabel: String): List<RowSpec> {
+    private fun getKryashenRows(enterLabel: String, yatFirstOnE: Boolean): List<RowSpec> {
+        val ePopup = if (yatFirstOnE) {
+            listOf("\u0463", "\u0451") // ѣ, ё
+        } else {
+            listOf("\u0451", "\u0463") // ё, ѣ
+        }
+
         val row1 = RowSpec(
             keys = listOf(
                 charKey("й"),
                 charKey("ц"),
-                charKey("у", listOf("\u04f1")),            // ӱ
+                charKey("у", listOf("\u04f1")), // ӱ
                 charKey("к"),
-                charKey("е", listOf("\u0463", "\u0451")), // ѣ, ё
-                charKey("н", listOf("\u04a5")),            // ҥ
+                charKey("е", ePopup),
+                charKey("н", listOf("\u04a5")), // ҥ
                 charKey("г"),
                 charKey("ш"),
                 charKey("щ"),
@@ -157,13 +183,13 @@ object KeyboardLayouts {
 
         val row2 = RowSpec(
             keys = listOf(
-                charKey("ф", listOf("\u0473")),            // ѳ
-                charKey("ы", listOf("\u04f9")),            // ӹ
-                charKey("в", listOf("\u0475")),            // ѵ
-                charKey("а", listOf("\u04d3")),            // ӓ
+                charKey("ф", listOf("\u0473")), // ѳ
+                charKey("ы", listOf("\u04f9")), // ӹ
+                charKey("в", listOf("\u0475")), // ѵ
+                charKey("а", listOf("\u04d3")), // ӓ
                 charKey("п"),
                 charKey("р"),
-                charKey("о", listOf("\u04e7")),            // ӧ
+                charKey("о", listOf("\u04e7")), // ӧ
                 charKey("л"),
                 charKey("д"),
                 charKey("ж"),
@@ -178,7 +204,7 @@ object KeyboardLayouts {
                 charKey("ч"),
                 charKey("с"),
                 charKey("м"),
-                charKey("и", listOf("\u0456")),            // і
+                charKey("и", listOf("\u0456")), // і
                 charKey("т"),
                 charKey("ь", listOf("ъ")),
                 charKey("б"),
@@ -187,7 +213,7 @@ object KeyboardLayouts {
             )
         )
 
-        return listOf(numberRow, row1, row2, row3, bottomRow(Language.KRYASHEN, KeyboardMode.LETTERS, enterLabel))
+        return listOf(numberRowCompact, row1, row2, row3, lettersBottomRow(Language.KRYASHEN, enterLabel))
     }
 
     private fun getEnglishRows(enterLabel: String): List<RowSpec> {
@@ -235,102 +261,148 @@ object KeyboardLayouts {
             )
         )
 
-        return listOf(numberRow, row1, row2, row3, bottomRow(Language.ENGLISH, KeyboardMode.LETTERS, enterLabel))
+        return listOf(numberRowCompact, row1, row2, row3, lettersBottomRow(Language.ENGLISH, enterLabel))
     }
 
+    // Exact Gboard Symbols 1 (?123) layout
     private fun getSymbols1Rows(language: Language, enterLabel: String): List<RowSpec> {
-        val row1 = RowSpec(
-            keys = listOf(
-                charKey("@"),
-                charKey("#"),
-                charKey("\u20bd", listOf("$", "€", "£", "¥"), showHint = true), // ₽
-                charKey("_"),
-                charKey("&"),
-                charKey("-", listOf("—", "–"), showHint = true),
-                charKey("+", listOf("±"), showHint = false),
-                charKey("("),
-                charKey(")"),
-                charKey("/", listOf("\\"), showHint = false)
-            )
-        )
+        val row1 = RowSpec(keys = gboardDigitKeys(showHint = false))
 
         val row2 = RowSpec(
             keys = listOf(
-                charKey("*"),
-                charKey("\"", listOf("«", "»", "„", "“"), showHint = true),
-                charKey("'"),
-                charKey(":"),
-                charKey(";"),
-                charKey("!", listOf("¡"), showHint = false),
-                charKey("?", listOf("¿"), showHint = false),
-                charKey("%"),
-                charKey("№"),
-                charKey("=")
+                charKey("@"),
+                charKey("#", listOf("№"), showHint = false),
+                charKey("\u20bd", listOf("$", "€", "£", "¥", "¢", "₴", "₸", "₿"), showHint = false),
+                charKey("_"),
+                charKey("&"),
+                charKey("-", listOf("—", "–", "·"), showHint = false),
+                charKey("+", listOf("±"), showHint = false),
+                charKey("(", listOf("<", "{", "["), showHint = false),
+                charKey(")", listOf(">", "}", "]"), showHint = false),
+                charKey("/", listOf("\\"), showHint = false)
             )
         )
 
         val row3 = RowSpec(
             keys = listOf(
                 KeySpec(label = "=\\<", type = KeyType.MODE_SYMBOLS_ALT, weight = 1.5f),
-                charKey("«"),
-                charKey("»"),
-                charKey("—"),
-                charKey("…"),
-                charKey("\\"),
-                charKey("["),
-                charKey("]"),
+                charKey("*", listOf("†", "‡", "★"), showHint = false),
+                charKey("\"", listOf("«", "»", "„", "“", "”"), showHint = false),
+                charKey("'", listOf("‘", "’", "‚", "‹", "›"), showHint = false),
+                charKey(":"),
+                charKey(";"),
+                charKey("!", listOf("¡"), showHint = false),
+                charKey("?", listOf("¿"), showHint = false),
                 KeySpec(label = "⌫", type = KeyType.BACKSPACE, weight = 1.5f)
             )
         )
 
-        return listOf(numberRow, row1, row2, row3, bottomRow(language, KeyboardMode.SYMBOLS_1, enterLabel))
+        val bottom = symbolsBottomRow(
+            language = language,
+            enterLabel = enterLabel,
+            leftPunct = charKey(",", listOf(";", "«", "»"), showHint = false, weight = 0.92f),
+            rightPunct = charKey(".", listOf("…", "?", "!", "—"), showHint = false, weight = 0.92f)
+        )
+
+        return listOf(row1, row2, row3, bottom)
     }
 
+    // Exact Gboard Symbols 2 (=\<) layout
     private fun getSymbols2Rows(language: Language, enterLabel: String): List<RowSpec> {
         val row1 = RowSpec(
             keys = listOf(
                 charKey("~"),
                 charKey("`"),
                 charKey("|"),
-                charKey("•"),
+                charKey("•", listOf("♪", "♥", "♠", "♦", "♣", "★"), showHint = false),
                 charKey("√"),
-                charKey("π"),
+                charKey("π", listOf("Π"), showHint = false),
                 charKey("÷"),
                 charKey("×"),
-                charKey("§"),
-                charKey("Δ")
+                charKey("§", listOf("¶"), showHint = false),
+                charKey("Δ", listOf("δ"), showHint = false)
             )
         )
 
         val row2 = RowSpec(
             keys = listOf(
-                charKey("$"),
-                charKey("€"),
                 charKey("£"),
-                charKey("¥"),
-                charKey("^"),
+                charKey("€"),
+                charKey("$"),
+                charKey("¢"),
+                charKey("^", listOf("↑", "↓", "←", "→"), showHint = false),
                 charKey("°"),
+                charKey("=", listOf("≠", "≈", "∞"), showHint = false),
                 charKey("{"),
                 charKey("}"),
-                charKey("<"),
-                charKey(">")
+                charKey("\\")
             )
         )
 
         val row3 = RowSpec(
             keys = listOf(
-                KeySpec(label = "1#?", type = KeyType.MODE_SYMBOLS, weight = 1.5f),
+                KeySpec(label = "?123", type = KeyType.MODE_SYMBOLS, weight = 1.5f),
+                charKey("%", listOf("‰"), showHint = false),
                 charKey("©"),
                 charKey("®"),
                 charKey("™"),
                 charKey("✓"),
-                charKey("±"),
-                charKey("≠"),
-                charKey("≈"),
+                charKey("["),
+                charKey("]"),
                 KeySpec(label = "⌫", type = KeyType.BACKSPACE, weight = 1.5f)
             )
         )
 
-        return listOf(numberRow, row1, row2, row3, bottomRow(language, KeyboardMode.SYMBOLS_2, enterLabel))
+        val bottom = symbolsBottomRow(
+            language = language,
+            enterLabel = enterLabel,
+            leftPunct = charKey("<", listOf("≤", "«", "‹"), showHint = false, weight = 0.92f),
+            rightPunct = charKey(">", listOf("≥", "»", "›"), showHint = false, weight = 0.92f)
+        )
+
+        return listOf(row1, row2, row3, bottom)
+    }
+
+    // Gboard-style 3x4 Numpad
+    private fun getNumpadRows(language: Language, enterLabel: String): List<RowSpec> {
+        val lettersLabel = if (language == Language.KRYASHEN) "АБВ" else "ABC"
+        val row1 = RowSpec(
+            keys = listOf(
+                charKey("1", listOf("¹", "½", "⅓", "¼"), showHint = false, weight = 1.25f),
+                charKey("2", listOf("²", "⅔"), showHint = false, weight = 1.25f),
+                charKey("3", listOf("³", "¾"), showHint = false, weight = 1.25f),
+                charKey("-", listOf("+", "*", "#", "/", "(", ")"), showHint = true, weight = 0.95f)
+            )
+        )
+
+        val row2 = RowSpec(
+            keys = listOf(
+                charKey("4", listOf("⁴"), showHint = false, weight = 1.25f),
+                charKey("5", listOf("⁵"), showHint = false, weight = 1.25f),
+                charKey("6", listOf("⁶"), showHint = false, weight = 1.25f),
+                KeySpec(label = "␣", output = " ", type = KeyType.SPACE, weight = 0.95f)
+            )
+        )
+
+        val row3 = RowSpec(
+            keys = listOf(
+                charKey("7", listOf("⁷"), showHint = false, weight = 1.25f),
+                charKey("8", listOf("⁸"), showHint = false, weight = 1.25f),
+                charKey("9", listOf("⁹"), showHint = false, weight = 1.25f),
+                KeySpec(label = "⌫", type = KeyType.BACKSPACE, weight = 0.95f)
+            )
+        )
+
+        val row4 = RowSpec(
+            keys = listOf(
+                KeySpec(label = lettersLabel, type = KeyType.MODE_LETTERS, weight = 1.05f),
+                charKey(",", listOf("*", "#", ";"), showHint = false, weight = 0.8f),
+                charKey("0", listOf("+", "°", "⁰"), showHint = true, weight = 1.1f),
+                charKey(".", listOf(":", "/", "(", ")"), showHint = false, weight = 0.8f),
+                KeySpec(label = enterLabel, type = KeyType.ENTER, weight = 0.95f)
+            )
+        )
+
+        return listOf(row1, row2, row3, row4)
     }
 }

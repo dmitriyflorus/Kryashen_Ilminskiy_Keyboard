@@ -8,9 +8,11 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 
-class KeyboardPopupHelper(private val context: Context) {
+class KeyboardPopupHelper(
+    private val context: Context,
+    private var palette: KeyboardPalette
+) {
 
     data class CharsPopupLayout(
         val clampedLeftInKeyboard: Int,
@@ -19,11 +21,16 @@ class KeyboardPopupHelper(private val context: Context) {
     )
 
     private var previewPopup: PopupWindow? = null
+    private var previewTextView: TextView? = null
     private var charsPopup: PopupWindow? = null
     private var charViews: List<TextView> = emptyList()
     private var currentChars: List<String> = emptyList()
     private var selectedIndex: Int = 0
     private var currentLayout: CharsPopupLayout? = null
+
+    fun setPalette(newPalette: KeyboardPalette) {
+        palette = newPalette
+    }
 
     private fun dp(value: Int): Int {
         return TypedValue.applyDimension(
@@ -46,8 +53,13 @@ class KeyboardPopupHelper(private val context: Context) {
             this.text = text
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            setTextColor(ContextCompat.getColor(context, R.color.key_text))
-            background = ContextCompat.getDrawable(context, R.drawable.popup_bg)
+            setTextColor(palette.keyText)
+            background = KeyboardThemeResolver.makeSolidDrawable(
+                color = palette.popupBg,
+                radiusPx = dp(10).toFloat(),
+                strokeWidthPx = dp(1),
+                strokeColor = palette.popupBorder
+            )
             elevation = dp(4).toFloat()
         }
 
@@ -56,7 +68,7 @@ class KeyboardPopupHelper(private val context: Context) {
             isOutsideTouchable = false
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                isIsClippedToScreen(false)
+                isClippingEnabled = false
             }
         }
 
@@ -69,8 +81,29 @@ class KeyboardPopupHelper(private val context: Context) {
         try {
             popup.showAsDropDown(anchor, xOff, yOff)
             previewPopup = popup
+            previewTextView = tv
         } catch (_: Exception) {
             // Window may be detaching
+        }
+    }
+
+    fun updateKeyPreview(text: String, highlighted: Boolean) {
+        val tv = previewTextView ?: return
+        tv.text = text
+        if (highlighted) {
+            tv.setTextColor(palette.popupSelectedText)
+            tv.background = KeyboardThemeResolver.makeSolidDrawable(
+                color = palette.popupSelectedBg,
+                radiusPx = dp(10).toFloat()
+            )
+        } else {
+            tv.setTextColor(palette.keyText)
+            tv.background = KeyboardThemeResolver.makeSolidDrawable(
+                color = palette.popupBg,
+                radiusPx = dp(10).toFloat(),
+                strokeWidthPx = dp(1),
+                strokeColor = palette.popupBorder
+            )
         }
     }
 
@@ -95,7 +128,12 @@ class KeyboardPopupHelper(private val context: Context) {
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(padPx, padPx, padPx, padPx)
-            background = ContextCompat.getDrawable(context, R.drawable.popup_bg)
+            background = KeyboardThemeResolver.makeSolidDrawable(
+                color = palette.popupBg,
+                radiusPx = dp(10).toFloat(),
+                strokeWidthPx = dp(1),
+                strokeColor = palette.popupBorder
+            )
             elevation = dp(6).toFloat()
         }
 
@@ -121,7 +159,7 @@ class KeyboardPopupHelper(private val context: Context) {
             isOutsideTouchable = false
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                isIsClippedToScreen(false)
+                isClippingEnabled = false
             }
         }
 
@@ -169,6 +207,7 @@ class KeyboardPopupHelper(private val context: Context) {
         } catch (_: Exception) {
         }
         previewPopup = null
+        previewTextView = null
     }
 
     fun dismissAll() {
@@ -187,24 +226,15 @@ class KeyboardPopupHelper(private val context: Context) {
     }
 
     private fun applySelectionStyles() {
-        val normalColor = ContextCompat.getColor(context, R.color.key_text)
-        val selectedColor = ContextCompat.getColor(context, R.color.popup_selected_text)
-        val selectedBg = ContextCompat.getDrawable(context, R.drawable.popup_item_selected)
-
+        val radius = dp(7).toFloat()
         charViews.forEachIndexed { idx, tv ->
             if (idx == selectedIndex) {
-                tv.background = selectedBg?.constantState?.newDrawable()?.mutate() ?: selectedBg
-                tv.setTextColor(selectedColor)
+                tv.background = KeyboardThemeResolver.makeSolidDrawable(palette.popupSelectedBg, radius)
+                tv.setTextColor(palette.popupSelectedText)
             } else {
                 tv.background = null
-                tv.setTextColor(normalColor)
+                tv.setTextColor(palette.keyText)
             }
-        }
-    }
-
-    private fun PopupWindow.isIsClippedToScreen(clipped: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            isClippingEnabled = clipped
         }
     }
 }
