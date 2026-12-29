@@ -1,89 +1,270 @@
 package ru.kryashen.ilminsky.keyboard
 
 import android.content.Context
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.Locale
 import java.util.PriorityQueue
+import java.util.concurrent.Executors
 import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.min
+
+data class Suggestion(
+    val text: String,
+    val isAutoCorrect: Boolean = false,
+    val isVerbatim: Boolean = false
+)
 
 class WordSuggester(context: Context) {
-
-    data class Suggestion(
-        val text: String,
-        val cost: Double,
-        val isAutocorrect: Boolean
-    )
+    private val appContext = context.applicationContext
+    private val userSp = appContext.getSharedPreferences("kryashen_user_dict", Context.MODE_PRIVATE)
+    private val executor = Executors.newSingleThreadExecutor()
 
     private class TrieNode {
-        val children = HashMap<Char, TrieNode>()
+        val children = HashMap<Char, TrieNode>(4)
         var freq: Int = 0
-        var maxSubtreeFreq: Int = 0
+        var maxSub: Int = 0
         var word: String? = null
     }
 
-    private class FuzzyCandidate(
+    private class Trie {
+        val root = TrieNode()
+
+        fun insert(word: String, freq: Int) {
+            if (word.isEmpty()) return
+            var node = root
+            if (freq > node.maxSub) node.maxSub = freq
+            for (ch in word) {
+                var nxt = node.children[ch]
+                if (nxt == null) {
+                    nxt = TrieNode()
+                    node.children[ch] = nxt
+                }
+                node = nxt
+                if (freq > node.maxSub) node.maxSub = freq
+            }
+            if (freq > node.freq) node.freq = freq
+            node.word = word
+        }
+
+        fun prefixNode(prefix: String): TrieNode? {
+            var node = root
+            for (ch in prefix) {
+                node = node.children[ch] ?: return null
+            }
+            return node
+        }
+    }
+
+    private val ruTrie = Trie()
+    private val enTrie = Trie()
+    @Volatile
+    private var loaded = false
+
+    private val specialLetters = setOf(
+        'ӓ', 'ӧ', 'ӱ', 'ҥ', 'ӹ', 'ѣ', 'і', 'ѳ', 'ѵ',
+        'ә', 'ө', 'ү', 'һ', 'ң', 'җ'
+    )
+
+    private val variantPairs: Set<Int> = buildSet {
+        val pairs = listOf(
+            'а' to 'ӓ', 'а' to 'ә', 'ӓ' to 'ә',
+            'о' to 'ӧ', 'о' to 'ө', 'ӧ' to 'ө',
+            'у' to 'ӱ', 'у' to 'ү', 'ӱ' to 'ү',
+            'н' to 'ҥ', 'н' to 'ң', 'ҥ' to 'ң',
+            'ы' to 'ӹ',
+            'е' to 'ѣ', 'е' to 'ё', 'ѣ' to 'ё',
+            'и' to 'і',
+            'ф' to 'ѳ',
+            'в' to 'ѵ',
+            'х' to 'һ',
+            'ж' to 'җ',
+            'ь' to 'ъ'
+        )
+        for ((a, b) in pairs) {
+            add(pairKey(a, b))
+            add(pairKey(b, a))
+        }
+    }
+
+    private val ruCoords: Map<Char, Pair<Float, Float>> = buildMap {
+        "йцукенгшщзх".forEachIndexed { idx, ch -> put(ch, 0f to idx.toFloat()) }
+        "фывапролджэ".forEachIndexed { idx, ch -> put(ch, 1f to idx.toFloat()) }
+        "ячсмитьбю".forEachIndexed { idx, ch -> put(ch, 2f to (1.35f + idx.toFloat())) }
+        val aliases = mapOf(
+            'ӓ' to 'а', 'ә' to 'а',
+            'ӧ' to 'о', 'ө' to 'о',
+            'ӱ' to 'у', 'ү' to 'у',
+            'ҥ' to 'н', 'ң' to 'н',
+            'ӹ' to 'ы',
+            'ѣ' to 'е', 'ё' to 'е',
+            'і' to 'и',
+            'ѳ' to 'ф',
+            'ѵ' to 'в',
+            'һ' to 'х',
+            'җ' to 'ж',
+            'ъ' to 'ь'
+        )
+        for ((v, base) in aliases) {
+            get(base)?.let { put(v, it) }
+        }
+    }
+
+    private val enCoords: Map<Char, Pair<Float, Float>> = buildMap {
+        "qwertyuiop".forEachIndexed { idx, ch -> put(ch, 0f to idx.toFloat()) }
+        "asdfghjkl".forEachIndexed { idx, ch -> put(ch, 1f to (0.4f + idx.toFloat())) }
+        "zxcvbnm".forEachIndexed { idx, ch -> put(ch, 2f to (1.35f + idx.toFloat())) }
+    }
+
+    private fun pairKey(a: Char, b: Char): Int = (a.code shl 16) or b.code
+
+    init {
+        executor.execute {
+            loadAssetDict("dict_ru.txt", ruTrie)
+            loadAssetDict("dict_kryashen.txt", ruTrie)
+            loadAssetDict("dict_en.txt", enTrie)
+            loadUserWords()
+            loaded = true
+        }
+    }
+
+    private fun loadAssetDict(assetName: String, trie: Trie) {
+        try {
+            appContext.assets.open(assetName).use { stream ->
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).useLines { lines ->
+                    lines.forEach { raw ->
+                        val line = raw.trim()
+                        if (line.isEmpty() || line.startsWith("#")) return@forEach
+                        val sep = line.indexOf(';')
+                        val word = if (sep > 0) line.substring(0, sep).trim() else line
+                        val freq = if (sep > 0) line.substring(sep + 1).trim().toIntOrNull() ?: 100 else 100
+                        if (word.isNotEmpty()) {
+                            synchronized(trie) {
+                                trie.insert(word.lowercase(Locale.ROOT), freq)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadUserWords() {
+        val raw = userSp.getString("words_json", null) ?: return
+        try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val w = keys.next()
+                val f = obj.optInt(w, 600)
+                val target = if (w.any { it in 'a'..'z' }) enTrie else ruTrie
+                synchronized(target) {
+                    target.insert(w, f)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun learnWord(rawWord: String) {
+        val w = rawWord.trim().lowercase(Locale.ROOT)
+        if (w.length < 2 || w.length > 36) return
+        if (!w.all { it.isLetter() || it == '-' }) return
+        executor.execute {
+            val target = if (w.any { it in 'a'..'z' }) enTrie else ruTrie
+            val obj = try {
+                JSONObject(userSp.getString("words_json", "{}") ?: "{}")
+            } catch (_: Exception) {
+                JSONObject()
+            }
+            val nextFreq = (obj.optInt(w, 600) + 150).coerceAtMost(8000)
+            obj.put(w, nextFreq)
+            userSp.edit().putString("words_json", obj.toString()).apply()
+            synchronized(target) {
+                target.insert(w, nextFreq)
+            }
+        }
+    }
+
+    fun clearUserWords() {
+        userSp.edit().remove("words_json").apply()
+    }
+
+    private fun subCost(a: Char, b: Char, isEn: Boolean): Double {
+        if (a == b) return 0.0
+        if (!isEn && variantPairs.contains(pairKey(a, b))) return 0.35
+        val coords = if (isEn) enCoords else ruCoords
+        val ca = coords[a]
+        val cb = coords[b]
+        if (ca != null && cb != null) {
+            val d = hypot((ca.first - cb.first).toDouble(), (ca.second - cb.second).toDouble())
+            if (d <= 1.45) return 0.6
+        }
+        return 1.0
+    }
+
+    private data class FuzzyCand(
         val word: String,
         val cost: Double,
         val freq: Int,
         val score: Double
     )
 
-    private class DictionaryTrie(
-        private val coords: Map<Char, Pair<Float, Float>>
-    ) {
-        private val root = TrieNode()
+    fun suggest(
+        rawQuery: String,
+        language: String,
+        allowAutoCorrect: Boolean,
+        suppressedWord: String? = null,
+        limit: Int = 3
+    ): List<Suggestion> {
+        if (!loaded) return emptyList()
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return emptyList()
 
-        fun insert(rawWord: String, frequency: Int) {
-            val word = KeyboardLayouts.toLower(rawWord.trim())
-            if (word.isEmpty() || word.any { it.isWhitespace() }) return
-            val freq = frequency.coerceAtLeast(1)
-            var node = root
-            if (freq > node.maxSubtreeFreq) node.maxSubtreeFreq = freq
-            for (ch in word) {
-                var next = node.children[ch]
-                if (next == null) {
-                    next = TrieNode()
-                    node.children[ch] = next
-                }
-                node = next
-                if (freq > node.maxSubtreeFreq) node.maxSubtreeFreq = freq
-            }
-            if (freq > node.freq) node.freq = freq
-            node.word = word
+        val q = trimmed.lowercase(Locale.ROOT)
+        val n = q.length
+        val isEn = language == "en"
+        val trie = if (isEn) enTrie else ruTrie
+
+        val isAllUpper = trimmed.length > 1 && trimmed.all { !it.isLetter() || it.isUpperCase() }
+        val isTitle = !isAllUpper && trimmed.first().isUpperCase()
+
+        fun matchCase(w: String): String = when {
+            isAllUpper -> w.uppercase(Locale.ROOT)
+            isTitle -> w.replaceFirstChar { it.uppercase(Locale.ROOT) }
+            else -> w
         }
 
-        fun suggest(queryLower: String, limit: Int): List<Suggestion> {
-            val n = queryLower.length
-            if (n == 0 || limit <= 0) return emptyList()
+        val prefixCands = mutableListOf<Pair<String, Int>>()
+        val fuzzyCands = mutableListOf<FuzzyCand>()
+        var exact = false
+        var maxAuto = 0.0
 
-            val prefixNode = findNode(queryLower)
-            val isExactMatch = prefixNode != null && prefixNode.freq > 0
+        synchronized(trie) {
+            val pnode = trie.prefixNode(q)
+            exact = pnode != null && pnode.freq > 0
 
-            // Phase 1: Bounded best-first Trie prefix completion
-            val prefixResults = ArrayList<Pair<String, Int>>()
-            if (prefixNode != null) {
-                val queue = PriorityQueue<TrieNode>(compareByDescending { it.maxSubtreeFreq })
-                queue.add(prefixNode)
+            if (pnode != null) {
+                val pq = PriorityQueue<TrieNode>(compareByDescending { it.maxSub })
+                pq.add(pnode)
                 var visited = 0
-                while (queue.isNotEmpty() && prefixResults.size < limit + 4 && visited < MAX_PREFIX_VISITS) {
-                    val node = queue.poll() ?: break
+                while (pq.isNotEmpty() && prefixCands.size < limit + 4 && visited < 90) {
+                    val cur = pq.poll() ?: break
                     visited++
-                    val w = node.word
-                    if (node.freq > 0 && w != null && w != queryLower) {
-                        prefixResults.add(w to node.freq)
+                    val w = cur.word
+                    if (cur.freq > 0 && w != null && w != q) {
+                        prefixCands.add(w to cur.freq)
                     }
-                    for (child in node.children.values) {
-                        queue.add(child)
+                    for (child in cur.children.values) {
+                        pq.add(child)
                     }
                 }
-                prefixResults.sortByDescending { it.second }
+                prefixCands.sortByDescending { it.second }
             }
 
-            // Phase 2: Trie-pruned weighted Damerau-Levenshtein fuzzy search
-            val fuzzyResults = ArrayList<FuzzyCandidate>()
-            val hasSpecial = queryLower.any { it in SPECIAL_CHARS }
-            var maxAutoCost = 0.0
             if (n >= 2) {
                 val maxCost = when {
                     n == 2 -> 0.45
@@ -91,321 +272,104 @@ class WordSuggester(context: Context) {
                     n <= 6 -> 1.65
                     else -> 2.0
                 }
-                maxAutoCost = if (n <= 5) 1.05 else 1.25
+                // Stricter threshold for 3-4 letter words (0.75) so valid short words like "моли"
+                // are NEVER overwritten by 1-deletion candidates like "мои" (cost 1.0).
+                maxAuto = when {
+                    n <= 4 -> 0.75
+                    n == 5 -> 1.05
+                    else -> 1.25
+                }
 
+                var visited = 0
                 val initRow = DoubleArray(n + 1) { it.toDouble() }
-                val visitedCounter = IntArray(1)
-                fuzzyDfs(
-                    node = root,
-                    parentChar = null,
-                    query = queryLower,
-                    curRow = initRow,
-                    prevRow = null,
-                    maxCost = maxCost,
-                    visited = visitedCounter,
-                    out = fuzzyResults
-                )
-                fuzzyResults.sortBy { it.score }
+
+                fun dfs(node: TrieNode, parentCh: Char?, curRow: DoubleArray, prevRow: DoubleArray?) {
+                    for ((nxtCh, nxtNode) in node.children) {
+                        if (visited > 4500) return
+                        visited++
+                        val row = DoubleArray(n + 1)
+                        row[0] = curRow[0] + 1.0
+                        var minVal = row[0]
+                        for (j in 1..n) {
+                            val sc = subCost(q[j - 1], nxtCh, isEn)
+                            var v = min(curRow[j] + 1.0, min(row[j - 1] + 1.0, curRow[j - 1] + sc))
+                            if (prevRow != null && parentCh != null && j >= 2 &&
+                                q[j - 1] == parentCh && q[j - 2] == nxtCh
+                            ) {
+                                v = min(v, prevRow[j - 2] + 0.65)
+                            }
+                            row[j] = v
+                            if (v < minVal) minVal = v
+                        }
+                        val w = nxtNode.word
+                        if (nxtNode.freq > 0 && row[n] <= maxCost && w != null && w != q) {
+                            val score = row[n] * 10.0 - ln(1.0 + nxtNode.freq) * 0.45
+                            fuzzyCands.add(FuzzyCand(w, row[n], nxtNode.freq, score))
+                        }
+                        if (minVal <= maxCost) {
+                            dfs(nxtNode, nxtCh, row, curRow)
+                        }
+                    }
+                }
+                dfs(trie.root, null, initRow, null)
+                fuzzyCands.sortBy { it.score }
             }
+        }
 
-            val output = ArrayList<Suggestion>(limit)
-            val seen = HashSet<String>()
+        val out = mutableListOf<Suggestion>()
+        val seen = HashSet<String>()
+        val hasSpecial = q.any { it in specialLetters }
+        val isSuppressed = suppressedWord != null && suppressedWord.equals(q, ignoreCase = true)
 
-            if (isExactMatch) {
-                output.add(Suggestion(text = queryLower, cost = 0.0, isAutocorrect = false))
-                seen.add(queryLower)
-                for ((w, _) in prefixResults) {
-                    if (output.size >= limit) break
-                    if (seen.add(w)) {
-                        output.add(Suggestion(text = w, cost = 0.0, isAutocorrect = false))
-                    }
-                }
-                // Surface close Ilminsky / pre-1918 variants in remaining slots (without autocorrect)
-                for (cand in fuzzyResults) {
-                    if (output.size >= limit) break
-                    if (cand.cost <= 0.75 && isPureVariantMatch(queryLower, cand.word) && seen.add(cand.word)) {
-                        output.add(Suggestion(text = cand.word, cost = cand.cost, isAutocorrect = false))
-                    }
-                }
-            } else if (prefixResults.isNotEmpty()) {
-                for ((w, _) in prefixResults) {
-                    if (output.size >= limit) break
-                    if (seen.add(w)) {
-                        output.add(Suggestion(text = w, cost = 0.0, isAutocorrect = false))
-                    }
-                }
-                for (cand in fuzzyResults) {
-                    if (output.size >= limit) break
-                    if (seen.add(cand.word)) {
-                        output.add(Suggestion(text = cand.word, cost = cand.cost, isAutocorrect = false))
-                    }
+        if (exact) {
+            out.add(Suggestion(matchCase(q), isAutoCorrect = false, isVerbatim = false))
+            seen.add(q)
+            for ((w, _) in prefixCands) {
+                if (out.size >= limit) break
+                if (seen.add(w)) out.add(Suggestion(matchCase(w)))
+            }
+        } else if (prefixCands.isNotEmpty()) {
+            // If user typed a valid prefix (like "прив"), show completions without aggressive overwrite
+            for ((w, _) in prefixCands) {
+                if (out.size >= limit) break
+                if (seen.add(w)) out.add(Suggestion(matchCase(w)))
+            }
+            for (fc in fuzzyCands) {
+                if (out.size >= limit) break
+                if (seen.add(fc.word)) out.add(Suggestion(matchCase(fc.word)))
+            }
+        } else {
+            val topAuto = allowAutoCorrect &&
+                !isSuppressed &&
+                !hasSpecial &&
+                n >= 3 &&
+                fuzzyCands.isNotEmpty() &&
+                fuzzyCands[0].cost <= maxAuto
+
+            if (topAuto) {
+                // Slot 0: verbatim (tap to keep & learn), Slot 1 (center): auto-correct, Slot 2: runner-up
+                out.add(Suggestion(trimmed, isAutoCorrect = false, isVerbatim = true))
+                seen.add(q)
+                val best = fuzzyCands[0]
+                out.add(Suggestion(matchCase(best.word), isAutoCorrect = true, isVerbatim = false))
+                seen.add(best.word)
+                for (i in 1 until fuzzyCands.size) {
+                    if (out.size >= limit) break
+                    val fc = fuzzyCands[i]
+                    if (seen.add(fc.word)) out.add(Suggestion(matchCase(fc.word)))
                 }
             } else {
-                var idx = 0
-                for (cand in fuzzyResults) {
-                    if (output.size >= limit) break
-                    if (seen.add(cand.word)) {
-                        val auto = idx == 0 && n >= 3 && cand.cost <= maxAutoCost && !hasSpecial
-                        output.add(Suggestion(text = cand.word, cost = cand.cost, isAutocorrect = auto))
-                        idx++
-                    }
+                if (n >= 2 && fuzzyCands.isNotEmpty()) {
+                    out.add(Suggestion(trimmed, isAutoCorrect = false, isVerbatim = true))
+                    seen.add(q)
                 }
-            }
-
-            return output
-        }
-
-        private fun findNode(prefix: String): TrieNode? {
-            var node = root
-            for (ch in prefix) {
-                node = node.children[ch] ?: return null
-            }
-            return node
-        }
-
-        private fun fuzzyDfs(
-            node: TrieNode,
-            parentChar: Char?,
-            query: String,
-            curRow: DoubleArray,
-            prevRow: DoubleArray?,
-            maxCost: Double,
-            visited: IntArray,
-            out: MutableList<FuzzyCandidate>
-        ) {
-            val n = query.length
-            for ((nextChar, nextNode) in node.children) {
-                if (visited[0] >= MAX_FUZZY_VISITS) return
-                visited[0]++
-
-                val row = DoubleArray(n + 1)
-                row[0] = curRow[0] + 1.0
-                var minInRow = row[0]
-
-                for (j in 1..n) {
-                    val sub = substitutionCost(query[j - 1], nextChar)
-                    var best = minOf(
-                        curRow[j] + 1.0,
-                        row[j - 1] + 1.0,
-                        curRow[j - 1] + sub
-                    )
-                    if (
-                        prevRow != null &&
-                        parentChar != null &&
-                        j >= 2 &&
-                        query[j - 1] == parentChar &&
-                        query[j - 2] == nextChar
-                    ) {
-                        val swapCost = prevRow[j - 2] + TRANSPOSITION_COST
-                        if (swapCost < best) best = swapCost
-                    }
-                    row[j] = best
-                    if (best < minInRow) minInRow = best
-                }
-
-                val word = nextNode.word
-                if (nextNode.freq > 0 && word != null && word != query && row[n] <= maxCost) {
-                    val score = row[n] * 10.0 - ln(1.0 + nextNode.freq.toDouble()) * 0.45
-                    out.add(FuzzyCandidate(word = word, cost = row[n], freq = nextNode.freq, score = score))
-                }
-
-                if (minInRow <= maxCost) {
-                    fuzzyDfs(
-                        node = nextNode,
-                        parentChar = nextChar,
-                        query = query,
-                        curRow = row,
-                        prevRow = curRow,
-                        maxCost = maxCost,
-                        visited = visited,
-                        out = out
-                    )
+                for (fc in fuzzyCands) {
+                    if (out.size >= limit) break
+                    if (seen.add(fc.word)) out.add(Suggestion(matchCase(fc.word)))
                 }
             }
         }
 
-        private fun substitutionCost(a: Char, b: Char): Double {
-            if (a == b) return 0.0
-            if (isVariantPair(a, b)) return VARIANT_SUB_COST
-            val ca = coords[a]
-            val cb = coords[b]
-            if (ca != null && cb != null) {
-                val dist = hypot((ca.first - cb.first).toDouble(), (ca.second - cb.second).toDouble())
-                if (dist <= NEIGHBOR_DISTANCE_THRESHOLD) return NEIGHBOR_SUB_COST
-            }
-            return OTHER_SUB_COST
-        }
-    }
-
-    private val appContext = context.applicationContext
-
-    @Volatile
-    private var kryashenTrie: DictionaryTrie? = null
-
-    @Volatile
-    private var englishTrie: DictionaryTrie? = null
-
-    @Volatile
-    private var loaded: Boolean = false
-
-    fun loadAsync(onLoaded: () -> Unit) {
-        if (loaded) {
-            onLoaded()
-            return
-        }
-        Thread {
-            val krTrie = DictionaryTrie(buildKryashenCoords())
-            loadAssetIntoTrie("dict_ru.txt", krTrie)
-            loadAssetIntoTrie("dict_kryashen.txt", krTrie)
-
-            val enTrie = DictionaryTrie(buildEnglishCoords())
-            loadAssetIntoTrie("dict_en.txt", enTrie)
-
-            kryashenTrie = krTrie
-            englishTrie = enTrie
-            loaded = true
-            onLoaded()
-        }.apply {
-            isDaemon = true
-            name = "KryashenDictLoader"
-            start()
-        }
-    }
-
-    fun suggest(rawWord: String, language: Language, limit: Int = 3): List<Suggestion> {
-        if (!loaded || rawWord.isBlank()) return emptyList()
-        val trie = if (language == Language.KRYASHEN) kryashenTrie else englishTrie
-        trie ?: return emptyList()
-
-        val lower = KeyboardLayouts.toLower(rawWord)
-        val rawSuggestions = trie.suggest(lower, limit)
-        if (rawSuggestions.isEmpty()) return emptyList()
-
-        val casing = detectCasing(rawWord)
-        return rawSuggestions.map { s ->
-            s.copy(text = applyCasing(s.text, casing))
-        }
-    }
-
-    private fun loadAssetIntoTrie(assetName: String, trie: DictionaryTrie) {
-        try {
-            appContext.assets.open(assetName).use { stream ->
-                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).useLines { lines ->
-                    var defaultFreq = 100
-                    for (line in lines) {
-                        val trimmed = line.trim()
-                        if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
-                        val parts = trimmed.split(SPLIT_REGEX, limit = 2)
-                        val word = parts[0].trim()
-                        if (word.isEmpty()) continue
-                        val freq = if (parts.size > 1) {
-                            parts[1].trim().toIntOrNull() ?: defaultFreq
-                        } else {
-                            defaultFreq
-                        }
-                        trie.insert(word, freq)
-                        if (defaultFreq > 1) defaultFreq--
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            // Optional or missing asset dictionary
-        }
-    }
-
-    private enum class CasingMode {
-        LOWER,
-        TITLE,
-        UPPER
-    }
-
-    private fun detectCasing(word: String): CasingMode {
-        val letters = word.filter { it.isLetter() }
-        if (letters.isEmpty()) return CasingMode.LOWER
-        if (letters.length >= 2 && letters.all { it.isUpperCase() }) return CasingMode.UPPER
-        if (letters.first().isUpperCase()) return CasingMode.TITLE
-        return CasingMode.LOWER
-    }
-
-    private fun applyCasing(word: String, mode: CasingMode): String {
-        return when (mode) {
-            CasingMode.LOWER -> word
-            CasingMode.UPPER -> word.map { KeyboardLayouts.toUpper(it.toString()) }.joinToString("")
-            CasingMode.TITLE -> {
-                if (word.isEmpty()) word
-                else KeyboardLayouts.toUpper(word.substring(0, 1)) + word.substring(1)
-            }
-        }
-    }
-
-    companion object {
-        private const val NEIGHBOR_DISTANCE_THRESHOLD = 1.45
-        private const val VARIANT_SUB_COST = 0.35
-        private const val NEIGHBOR_SUB_COST = 0.6
-        private const val OTHER_SUB_COST = 1.0
-        private const val TRANSPOSITION_COST = 0.65
-        private const val MAX_PREFIX_VISITS = 90
-        private const val MAX_FUZZY_VISITS = 4500
-
-        private val SPLIT_REGEX = Regex("[;,\\t\\s]+")
-        private val SPECIAL_CHARS = setOf('ӓ', 'ӧ', 'ӱ', 'ҥ', 'ӹ', 'ѣ', 'і', 'ѳ', 'ѵ')
-
-        private val VARIANT_GROUPS = listOf(
-            setOf('а', 'ӓ'),
-            setOf('о', 'ӧ'),
-            setOf('у', 'ӱ'),
-            setOf('н', 'ҥ'),
-            setOf('ы', 'ӹ'),
-            setOf('е', 'ѣ', 'ё'),
-            setOf('и', 'і'),
-            setOf('ф', 'ѳ'),
-            setOf('в', 'ѵ'),
-            setOf('ь', 'ъ')
-        )
-
-        private fun isVariantPair(a: Char, b: Char): Boolean {
-            return VARIANT_GROUPS.any { a in it && b in it }
-        }
-
-        private fun isPureVariantMatch(a: String, b: String): Boolean {
-            if (a.length != b.length) return false
-            for (i in a.indices) {
-                if (a[i] != b[i] && !isVariantPair(a[i], b[i])) return false
-            }
-            return true
-        }
-
-        private fun buildKryashenCoords(): Map<Char, Pair<Float, Float>> {
-            val map = HashMap<Char, Pair<Float, Float>>()
-            "йцукенгшщзх".forEachIndexed { c, ch -> map[ch] = 0f to c.toFloat() }
-            "фывапролджэ".forEachIndexed { c, ch -> map[ch] = 1f to c.toFloat() }
-            "ячсмитьбю".forEachIndexed { c, ch -> map[ch] = 2f to (1.35f + c.toFloat()) }
-
-            val basePairs = listOf(
-                'ӓ' to 'а',
-                'ӧ' to 'о',
-                'ӱ' to 'у',
-                'ҥ' to 'н',
-                'ӹ' to 'ы',
-                'ѣ' to 'е',
-                'ё' to 'е',
-                'і' to 'и',
-                'ѳ' to 'ф',
-                'ѵ' to 'в',
-                'ъ' to 'ь'
-            )
-            for ((variant, base) in basePairs) {
-                map[base]?.let { map[variant] = it }
-            }
-            return map
-        }
-
-        private fun buildEnglishCoords(): Map<Char, Pair<Float, Float>> {
-            val map = HashMap<Char, Pair<Float, Float>>()
-            "qwertyuiop".forEachIndexed { c, ch -> map[ch] = 0f to c.toFloat() }
-            "asdfghjkl".forEachIndexed { c, ch -> map[ch] = 1f to (0.5f + c.toFloat()) }
-            "zxcvbnm".forEachIndexed { c, ch -> map[ch] = 2f to (1.5f + c.toFloat()) }
-            return map
-        }
+        return out
     }
 }

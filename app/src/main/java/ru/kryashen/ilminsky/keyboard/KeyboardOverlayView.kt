@@ -1,0 +1,237 @@
+package ru.kryashen.ilminsky.keyboard
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.view.View
+
+/**
+ * Pure Canvas overlay inside the IME root FrameLayout for floating key preview bubbles
+ * and long-press multi-character pickers.
+ * Avoids Android PopupWindow + hardware shadow bugs (zero black squares on OriginOS/MIUI/etc.).
+ */
+class KeyboardOverlayView(context: Context) : View(context) {
+
+    private var palette: GlassPalette = GlassThemes.resolve(context, GlassThemeId.OBSIDIAN)
+    private val dp = resources.displayMetrics.density
+
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    }
+
+    // Key preview state
+    private var previewLabel: String? = null
+    private val previewAnchor = RectF()
+
+    // Long-press picker state
+    private var popupItems: List<String> = emptyList()
+    private var popupSelectedIndex: Int = 0
+    private val popupRect = RectF()
+    private var popupCellWidth: Float = 0f
+
+    init {
+        isClickable = false
+        isFocusable = false
+    }
+
+    fun updatePalette(newPalette: GlassPalette) {
+        palette = newPalette
+        invalidate()
+    }
+
+    fun showKeyPreview(label: String, keyRectInOverlay: RectF) {
+        if (popupItems.isNotEmpty()) return
+        previewLabel = label
+        previewAnchor.set(keyRectInOverlay)
+        invalidate()
+    }
+
+    fun hideKeyPreview() {
+        if (previewLabel != null) {
+            previewLabel = null
+            invalidate()
+        }
+    }
+
+    fun showLongPressPopup(items: List<String>, keyRectInOverlay: RectF): Int {
+        if (items.isEmpty()) return -1
+        previewLabel = null
+        popupItems = items
+        popupSelectedIndex = 0
+
+        val cellW = (44f * dp).coerceAtLeast(keyRectInOverlay.width() * 1.08f)
+        val cellH = 48f * dp
+        val pad = 5f * dp
+        val totalW = cellW * items.size + pad * 2f
+        val totalH = cellH + pad * 2f
+        popupCellWidth = cellW
+
+        val margin = 8f * dp
+        // Align slot 0 center near the pressed key center, clamped safely inside view width
+        var left = keyRectInOverlay.centerX() - pad - cellW * 0.5f
+        if (left + totalW > width - margin) {
+            left = (width - margin - totalW).coerceAtLeast(margin)
+        }
+        if (left < margin) {
+            left = margin
+        }
+
+        val gapAboveKey = 8f * dp
+        var top = keyRectInOverlay.top - totalH - gapAboveKey
+        if (top < 4f * dp) {
+            top = 4f * dp
+        }
+        popupRect.set(left, top, left + totalW, top + totalH)
+        invalidate()
+        return popupSelectedIndex
+    }
+
+    fun updateLongPressSelection(touchXInOverlay: Float): Int {
+        if (popupItems.isEmpty() || popupCellWidth <= 0f) return -1
+        val pad = 5f * dp
+        val rawIndex = ((touchXInOverlay - (popupRect.left + pad)) / popupCellWidth).toInt()
+        val clamped = rawIndex.coerceIn(0, popupItems.lastIndex)
+        if (clamped != popupSelectedIndex) {
+            popupSelectedIndex = clamped
+            invalidate()
+            return clamped
+        }
+        return -1
+    }
+
+    fun getSelectedPopupItem(): String? {
+        if (popupItems.isEmpty()) return null
+        return popupItems.getOrNull(popupSelectedIndex)
+    }
+
+    fun isLongPressPopupActive(): Boolean = popupItems.isNotEmpty()
+
+    fun dismissAll() {
+        val changed = previewLabel != null || popupItems.isNotEmpty()
+        previewLabel = null
+        popupItems = emptyList()
+        popupSelectedIndex = 0
+        if (changed) invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (popupItems.isNotEmpty()) {
+            drawPopupPicker(canvas)
+        } else if (previewLabel != null) {
+            drawKeyPreviewBubble(canvas, previewLabel!!)
+        }
+    }
+
+    private fun drawSoftMultiLayerShadow(canvas: Canvas, rect: RectF, radius: Float) {
+        fillPaint.reset()
+        fillPaint.isAntiAlias = true
+        fillPaint.style = Paint.Style.FILL
+        val layers = if (palette.isDark) 4 else 3
+        for (i in layers downTo 1) {
+            val spread = i * 2.1f * dp
+            val yOff = i * 1.4f * dp
+            val alpha = if (palette.isDark) (32 / i) else (20 / i)
+            fillPaint.color = Color.argb(alpha, 0, 0, 0)
+            val r = RectF(rect.left - spread * 0.5f, rect.top + yOff, rect.right + spread * 0.5f, rect.bottom + yOff + spread * 0.4f)
+            canvas.drawRoundRect(r, radius + spread * 0.3f, radius + spread * 0.3f, fillPaint)
+        }
+    }
+
+    private fun drawGlassContainer(canvas: Canvas, rect: RectF, radius: Float) {
+        drawSoftMultiLayerShadow(canvas, rect, radius)
+
+        // Opaque tinted base inside rounded shape so background never leaks black artifacts
+        fillPaint.reset()
+        fillPaint.isAntiAlias = true
+        fillPaint.style = Paint.Style.FILL
+        fillPaint.color = palette.popupBase
+        canvas.drawRoundRect(rect, radius, radius, fillPaint)
+
+        // Frosted glass sheen overlay
+        fillPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.bottom,
+            palette.popupFillTop, palette.popupFillBottom, Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, radius, radius, fillPaint)
+        fillPaint.shader = null
+
+        // Crisp luminous rim border
+        strokePaint.reset()
+        strokePaint.isAntiAlias = true
+        strokePaint.style = Paint.Style.STROKE
+        strokePaint.strokeWidth = 1.2f * dp
+        strokePaint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.bottom,
+            palette.popupBorderTop, palette.popupBorderBottom, Shader.TileMode.CLAMP
+        )
+        val inset = strokePaint.strokeWidth * 0.5f
+        canvas.drawRoundRect(
+            RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset),
+            radius, radius, strokePaint
+        )
+        strokePaint.shader = null
+    }
+
+    private fun drawKeyPreviewBubble(canvas: Canvas, label: String) {
+        val bubbleW = (previewAnchor.width() * 1.38f).coerceIn(44f * dp, 62f * dp)
+        val bubbleH = 54f * dp
+        val cx = previewAnchor.centerX().coerceIn(bubbleW * 0.5f + 6f * dp, width - bubbleW * 0.5f - 6f * dp)
+        val top = (previewAnchor.top - bubbleH - 6f * dp).coerceAtLeast(3f * dp)
+        val rect = RectF(cx - bubbleW * 0.5f, top, cx + bubbleW * 0.5f, top + bubbleH)
+        val radius = 14f * dp
+
+        drawGlassContainer(canvas, rect, radius)
+
+        textPaint.color = palette.popupText
+        textPaint.textSize = 24f * dp
+        textPaint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val fm = textPaint.fontMetrics
+        val ty = rect.centerY() - (fm.ascent + fm.descent) * 0.5f
+        canvas.drawText(label, rect.centerX(), ty, textPaint)
+    }
+
+    private fun drawPopupPicker(canvas: Canvas) {
+        val outerRadius = 15f * dp
+        drawGlassContainer(canvas, popupRect, outerRadius)
+
+        val pad = 5f * dp
+        val cellH = popupRect.height() - pad * 2f
+        val innerRadius = 10f * dp
+
+        for (i in popupItems.indices) {
+            val left = popupRect.left + pad + i * popupCellWidth
+            val cellRect = RectF(left + 1.5f * dp, popupRect.top + pad, left + popupCellWidth - 1.5f * dp, popupRect.top + pad + cellH)
+            val selected = i == popupSelectedIndex
+            if (selected) {
+                fillPaint.reset()
+                fillPaint.isAntiAlias = true
+                fillPaint.style = Paint.Style.FILL
+                fillPaint.color = palette.popupSelectedFill
+                canvas.drawRoundRect(cellRect, innerRadius, innerRadius, fillPaint)
+
+                strokePaint.reset()
+                strokePaint.isAntiAlias = true
+                strokePaint.style = Paint.Style.STROKE
+                strokePaint.strokeWidth = 1f * dp
+                strokePaint.color = palette.popupSelectedBorder
+                canvas.drawRoundRect(cellRect, innerRadius, innerRadius, strokePaint)
+            }
+
+            textPaint.color = if (selected) palette.popupSelectedText else palette.popupText
+            textPaint.textSize = 21f * dp
+            textPaint.typeface = Typeface.create(if (selected) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+            val fm = textPaint.fontMetrics
+            val ty = cellRect.centerY() - (fm.ascent + fm.descent) * 0.5f
+            canvas.drawText(popupItems[i], cellRect.centerX(), ty, textPaint)
+        }
+    }
+}

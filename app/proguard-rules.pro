@@ -1,1 +1,1 @@
-# ProGuard rules for Kryashen (Ilminsky) Keyboard
+-keep class ru.kryashen.ilminsky.keyboard.** { *; }

@@ -1,37 +1,40 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val envKeystorePath = System.getenv("KEYSTORE_FILE")
-val envKeystorePassword = System.getenv("KEYSTORE_PASSWORD")
-val envKeyAlias = System.getenv("KEY_ALIAS")
-val envKeyPassword = System.getenv("KEY_PASSWORD")
-val hasReleaseSigning = !envKeystorePath.isNullOrBlank() &&
-    file(envKeystorePath).exists() &&
-    !envKeystorePassword.isNullOrBlank() &&
-    !envKeyAlias.isNullOrBlank() &&
-    !envKeyPassword.isNullOrBlank()
+val releaseKeystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+
+val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+    File(releaseKeystorePath).exists() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "ru.kryashen.ilminsky.keyboard"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "ru.kryashen.ilminsky.keyboard"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 3
-        versionName = "2.1"
+        targetSdk = 34
+        versionCode = 4
+        versionName = "2.2"
     }
 
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(envKeystorePath!!)
-                storePassword = envKeystorePassword
-                keyAlias = envKeyAlias
-                keyPassword = envKeyPassword
+                storeFile = File(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -39,13 +42,17 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+        debug {
+            isMinifyEnabled = false
         }
     }
 
@@ -62,4 +69,5 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
 }
