@@ -15,6 +15,7 @@ enum class LongPressOrder(val id: String) {
 
 enum class GlassThemeId(val id: String, val title: String) {
     OBSIDIAN("obsidian", "Тёмное стекло (Obsidian)"),
+    KRYASHEN("kryashen", "Кряшенское стекло (Сюрякя)"),
     FROST("frost", "Светлое стекло (Frost)"),
     AURORA("aurora", "Аврора (Глубокое стекло)"),
     MATERIAL_YOU("material_you", "Системное стекло (Material You)");

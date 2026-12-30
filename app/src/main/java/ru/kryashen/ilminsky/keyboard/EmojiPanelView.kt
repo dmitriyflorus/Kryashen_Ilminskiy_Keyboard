@@ -184,6 +184,6 @@ class EmojiPanelView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        GlassDrawables.drawOpaqueGlassBackdrop(canvas, width.toFloat(), height.toFloat(), palette, bgPaint)
+        GlassDrawables.drawOpaqueGlassBackdrop(canvas, width.toFloat(), height.toFloat(), palette, bgPaint, dp)
     }
 }

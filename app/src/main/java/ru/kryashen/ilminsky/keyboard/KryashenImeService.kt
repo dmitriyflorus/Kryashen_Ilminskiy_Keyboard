@@ -807,10 +807,14 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
             bgPaint.color = palette.topBarBg
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-            borderPaint.reset()
-            borderPaint.color = palette.topBarBorder
-            borderPaint.strokeWidth = 1f * dp
-            canvas.drawLine(0f, 0.5f * dp, width.toFloat(), 0.5f * dp, borderPaint)
+            if (palette.ornamentStyle == GlassOrnamentStyle.KRYASHEN_WEAVE) {
+                GlassDrawables.drawKryashenTopTrim(canvas, width.toFloat(), palette, dp, borderPaint)
+            } else {
+                borderPaint.reset()
+                borderPaint.color = palette.topBarBorder
+                borderPaint.strokeWidth = 1f * dp
+                canvas.drawLine(0f, 0.5f * dp, width.toFloat(), 0.5f * dp, borderPaint)
+            }
         }
     }
 }

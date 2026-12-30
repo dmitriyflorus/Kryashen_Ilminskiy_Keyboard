@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         titleRow.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val ver = TextView(this).apply {
-            text = "v2.3"
+            text = "v2.4"
             setTextColor(Color.parseColor("#7CC4FF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(Typeface.DEFAULT_BOLD)

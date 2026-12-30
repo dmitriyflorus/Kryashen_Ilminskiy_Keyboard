@@ -387,7 +387,7 @@ class GlassKeyboardView(context: Context) : View(context) {
 
         when (hit.spec.action) {
             KeyAction.CHAR -> {
-                if (hit.spec.extraLetters.isNotEmpty() || hit.spec.gboardSymbol != null) {
+                if (hit.spec.hasLongPressItems()) {
                     handler.postDelayed(longPressRunnable, longPressDelayMs)
                 }
             }
@@ -452,7 +452,7 @@ class GlassKeyboardView(context: Context) : View(context) {
                 } else {
                     overlayView?.hideKeyPreview()
                 }
-                if (over.spec.extraLetters.isNotEmpty() || over.spec.gboardSymbol != null) {
+                if (over.spec.hasLongPressItems()) {
                     handler.postDelayed(longPressRunnable, longPressDelayMs)
                 }
                 invalidate()
@@ -584,7 +584,7 @@ class GlassKeyboardView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        GlassDrawables.drawOpaqueGlassBackdrop(canvas, width.toFloat(), height.toFloat(), palette, bgPaint)
+        GlassDrawables.drawOpaqueGlassBackdrop(canvas, width.toFloat(), height.toFloat(), palette, bgPaint, dp)
 
         val upper = isUppercaseActive()
 
@@ -612,6 +612,10 @@ class GlassKeyboardView(context: Context) : View(context) {
                 strokePaint = strokePaint
             )
 
+            if (spec.action == KeyAction.SPACE && !isPressed) {
+                GlassDrawables.drawKryashenSpaceAccent(canvas, box.rect, palette, dp, strokePaint)
+            }
+
             // Draw clean vector icons for special control keys (no colored emojis!)
             when (spec.action) {
                 KeyAction.SHIFT -> {
@@ -635,7 +639,7 @@ class GlassKeyboardView(context: Context) : View(context) {
 
             // Hints on character keys (non-overlapping spacing even on 11-key rows)
             val hasHints = spec.action == KeyAction.CHAR && !spec.isFunction &&
-                (spec.gboardSymbol != null || spec.extraLetters.isNotEmpty())
+                spec.hasLongPressItems()
             if (hasHints) {
                 drawKeyHints(canvas, box.rect, spec, upper)
             }
@@ -664,7 +668,7 @@ class GlassKeyboardView(context: Context) : View(context) {
 
     private fun drawKeyHints(canvas: Canvas, rect: RectF, spec: KeySpec, upper: Boolean) {
         val letterHint = spec.primaryLetterHint(upper)
-        val symbolHint = spec.gboardSymbol
+        val symbolHint = spec.primarySymbolHint()
         if (letterHint == null && symbolHint == null) return
 
         val padX = 2.8f * dp

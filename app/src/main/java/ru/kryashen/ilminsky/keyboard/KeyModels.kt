@@ -21,23 +21,27 @@ data class KeySpec(
     val weight: Float = 1f,
     val extraLetters: List<String> = emptyList(),
     val gboardSymbol: String? = null,
+    val extraSymbols: List<String> = emptyList(),
     val isFunction: Boolean = false
 ) {
+    fun hasLongPressItems(): Boolean =
+        extraLetters.isNotEmpty() || gboardSymbol != null || extraSymbols.isNotEmpty()
+
     fun buildPopupItems(order: LongPressOrder, upper: Boolean): List<String> {
         val letters = if (upper) {
             extraLetters.map { it.uppercase(Locale.ROOT) }
         } else {
             extraLetters
         }
-        val sym = gboardSymbol
-        if (letters.isEmpty() && sym == null) return emptyList()
+        val symbols = when {
+            extraSymbols.isNotEmpty() -> extraSymbols
+            gboardSymbol != null -> listOf(gboardSymbol)
+            else -> emptyList()
+        }
+        if (letters.isEmpty() && symbols.isEmpty()) return emptyList()
         return when (order) {
-            LongPressOrder.LETTERS_FIRST -> {
-                if (sym != null) letters + sym else letters
-            }
-            LongPressOrder.SYMBOL_FIRST -> {
-                if (sym != null) listOf(sym) + letters else letters
-            }
+            LongPressOrder.LETTERS_FIRST -> letters + symbols
+            LongPressOrder.SYMBOL_FIRST -> symbols + letters
         }
     }
 
@@ -45,4 +49,6 @@ data class KeySpec(
         val first = extraLetters.firstOrNull() ?: return null
         return if (upper) first.uppercase(Locale.ROOT) else first
     }
+
+    fun primarySymbolHint(): String? = gboardSymbol ?: extraSymbols.firstOrNull()
 }

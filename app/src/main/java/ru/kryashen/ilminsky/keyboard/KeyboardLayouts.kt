@@ -55,7 +55,7 @@ object KeyboardLayouts {
         rows += listOf(
             KeySpec("⇧", action = KeyAction.SHIFT, weight = 1.35f, isFunction = true),
             KeySpec("я", gboardSymbol = "*"),
-            KeySpec("ч", gboardSymbol = "\""),
+            KeySpec("ч", gboardSymbol = "«", extraSymbols = listOf("«", "\"", "»")),
             KeySpec("с", gboardSymbol = "'"),
             KeySpec("м", gboardSymbol = ":"),
             KeySpec("и", extraLetters = listOf("і"), gboardSymbol = ";"),

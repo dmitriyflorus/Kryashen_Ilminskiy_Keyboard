@@ -14,6 +14,11 @@ import androidx.core.graphics.ColorUtils
  * Glass refraction depth is achieved via 3-point ambient glow mesh, translucent frosted fills,
  * top specular catch-light highlights, luminous rim borders, and Canvas soft shadows.
  */
+enum class GlassOrnamentStyle {
+    NONE,
+    KRYASHEN_WEAVE
+}
+
 data class GlassPalette(
     val isDark: Boolean,
     val backdropTop: Int,
@@ -62,7 +67,10 @@ data class GlassPalette(
     val chipAutoBorder: Int,
     val panelCardFill: Int,
     val panelCardPinnedFill: Int,
-    val panelCardBorder: Int
+    val panelCardBorder: Int,
+    val ornamentStyle: GlassOrnamentStyle = GlassOrnamentStyle.NONE,
+    val ornamentPrimary: Int = 0x00000000,
+    val ornamentSecondary: Int = 0x00000000
 )
 
 object GlassThemes {
@@ -70,6 +78,7 @@ object GlassThemes {
     fun resolve(context: Context, id: GlassThemeId): GlassPalette {
         return when (id) {
             GlassThemeId.OBSIDIAN -> obsidian()
+            GlassThemeId.KRYASHEN -> kryashen()
             GlassThemeId.FROST -> frost()
             GlassThemeId.AURORA -> aurora()
             GlassThemeId.MATERIAL_YOU -> materialYou(context)
@@ -125,6 +134,66 @@ object GlassThemes {
         panelCardFill = Color.parseColor("#1AFFFFFF"),
         panelCardPinnedFill = Color.parseColor("#2E3B82F6"),
         panelCardBorder = Color.parseColor("#30FFFFFF")
+    )
+
+
+    /**
+     * Современное кряшенское стекло по мотивам народного костюма:
+     * глубокий бархатный камзул (основа), кумачово-рубиновое браное ткачество (кызыл),
+     * чеканное серебро монетных украшений (тянкя) и золотой позумент сюрякя (ука).
+     */
+    private fun kryashen(): GlassPalette = GlassPalette(
+        isDark = true,
+        backdropTop = Color.parseColor("#FF1C0C14"),
+        backdropMid = Color.parseColor("#FF140A12"),
+        backdropBottom = Color.parseColor("#FF0D0810"),
+        backdropGlowLeft = Color.parseColor("#54B91C3C"),
+        backdropGlowRight = Color.parseColor("#40C8922E"),
+        backdropGlowCenter = Color.parseColor("#321E4E68"),
+        topBarBg = Color.parseColor("#244A1424"),
+        topBarBorder = Color.parseColor("#52F5C469"),
+        keyFillTop = Color.parseColor("#38FFF4F6"),
+        keyFillBottom = Color.parseColor("#16E8B4BE"),
+        keySpecularTop = Color.parseColor("#28FFF8EE"),
+        keyTopCatchlight = Color.parseColor("#B8FDE68A"),
+        keyPressedTop = Color.parseColor("#88DC2648"),
+        keyPressedBottom = Color.parseColor("#489F1239"),
+        keyBorderTop = Color.parseColor("#70F3E8EC"),
+        keyBorderBottom = Color.parseColor("#26E09F5A"),
+        keyPressedBorder = Color.parseColor("#F0FDE68A"),
+        keyShadow = Color.parseColor("#66080205"),
+        fnKeyFillTop = Color.parseColor("#2A9F2A44"),
+        fnKeyFillBottom = Color.parseColor("#165E1426"),
+        fnKeyBorderTop = Color.parseColor("#54E6C280"),
+        fnKeyBorderBottom = Color.parseColor("#1CF3D5DC"),
+        actionFillTop = Color.parseColor("#EED62848"),
+        actionFillBottom = Color.parseColor("#E0961230"),
+        actionBorder = Color.parseColor("#E8FDE68A"),
+        actionText = Color.parseColor("#FFFFFBF5"),
+        textPrimary = Color.parseColor("#FFFFF9F5"),
+        textSecondary = Color.parseColor("#FFE4CFD5"),
+        textHintMuted = Color.parseColor("#A8EBD6DC"),
+        textHintPriority = Color.parseColor("#F5FCD34D"),
+        accent = Color.parseColor("#FFF5C469"),
+        accentSoft = Color.parseColor("#3CD62848"),
+        popupBase = Color.parseColor("#FF240F19"),
+        popupFillTop = Color.parseColor("#48FFF2F4"),
+        popupFillBottom = Color.parseColor("#1E8A1D38"),
+        popupBorderTop = Color.parseColor("#ACF5D08A"),
+        popupBorderBottom = Color.parseColor("#3EE2C8CF"),
+        popupSelectedFill = Color.parseColor("#EED62848"),
+        popupSelectedBorder = Color.parseColor("#F0FDE68A"),
+        popupSelectedText = Color.parseColor("#FFFFFFFF"),
+        popupText = Color.parseColor("#FFFFF9F5"),
+        chipFill = Color.parseColor("#20FFF0F3"),
+        chipAutoFill = Color.parseColor("#46C81E3E"),
+        chipAutoBorder = Color.parseColor("#C2F5C469"),
+        panelCardFill = Color.parseColor("#20FFF0F3"),
+        panelCardPinnedFill = Color.parseColor("#40C81E3E"),
+        panelCardBorder = Color.parseColor("#48F5C469"),
+        ornamentStyle = GlassOrnamentStyle.KRYASHEN_WEAVE,
+        ornamentPrimary = Color.parseColor("#FFF5C469"),
+        ornamentSecondary = Color.parseColor("#FFF2E7EB")
     )
 
     private fun frost(): GlassPalette = GlassPalette(
