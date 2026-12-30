@@ -67,7 +67,7 @@ class EmojiPanelView(
         }
 
         backBtn.apply {
-            text = "⌨"
+            text = "←"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             gravity = Gravity.CENTER
             setPadding((11 * dp).toInt(), (5 * dp).toInt(), (11 * dp).toInt(), (5 * dp).toInt())

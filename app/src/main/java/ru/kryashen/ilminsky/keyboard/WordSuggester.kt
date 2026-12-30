@@ -272,8 +272,6 @@ class WordSuggester(context: Context) {
                     n <= 6 -> 1.65
                     else -> 2.0
                 }
-                // Stricter threshold for 3-4 letter words (0.75) so valid short words like "моли"
-                // are NEVER overwritten by 1-deletion candidates like "мои" (cost 1.0).
                 maxAuto = when {
                     n <= 4 -> 0.75
                     n == 5 -> 1.05
@@ -329,7 +327,6 @@ class WordSuggester(context: Context) {
                 if (seen.add(w)) out.add(Suggestion(matchCase(w)))
             }
         } else if (prefixCands.isNotEmpty()) {
-            // If user typed a valid prefix (like "прив"), show completions without aggressive overwrite
             for ((w, _) in prefixCands) {
                 if (out.size >= limit) break
                 if (seen.add(w)) out.add(Suggestion(matchCase(w)))
@@ -347,7 +344,6 @@ class WordSuggester(context: Context) {
                 fuzzyCands[0].cost <= maxAuto
 
             if (topAuto) {
-                // Slot 0: verbatim (tap to keep & learn), Slot 1 (center): auto-correct, Slot 2: runner-up
                 out.add(Suggestion(trimmed, isAutoCorrect = false, isVerbatim = true))
                 seen.add(q)
                 val best = fuzzyCands[0]

@@ -15,23 +15,13 @@ object KeyboardLayouts {
         KeySpec("0", extraLetters = emptyList(), gboardSymbol = "°")
     )
 
-    /**
-     * Kryashen (Ilminsky) + Russian + Tatar extra letters + Gboard special symbols.
-     * Order of extra letters on every key: Kryashen (Ilminsky) letters FIRST, Tatar letters AFTER.
-     *   а -> ӓ, ә   |  о -> ӧ, ө   |  у -> ӱ, ү   |  н -> ҥ, ң
-     *   х -> һ      |  ж -> җ      |  ы -> ӹ      |  е -> ѣ, ё
-     *   и -> і      |  ф -> ѳ      |  в -> ѵ      |  ь -> ъ
-     * Gboard symbols match the standard Russian Gboard key layout:
-     *   ф(@) ы(#) в(₽) а(%) п(&) р(-) о(+) л(() д()) ж(/) э(~)
-     *   я(*) ч(") с(') м(:) и(;) т(!) ь(ъ) б(?) ю(_)
-     */
     fun kryashenRows(showNumberRow: Boolean): List<List<KeySpec>> {
         val rows = mutableListOf<List<KeySpec>>()
         if (showNumberRow) {
             rows += numberRow()
         }
 
-        // Row 1 (if number row is hidden, digits 1..0 sit on й..з as Gboard symbols)
+        // Row 1
         rows += listOf(
             KeySpec("й", gboardSymbol = if (!showNumberRow) "1" else null),
             KeySpec("ц", gboardSymbol = if (!showNumberRow) "2" else null),

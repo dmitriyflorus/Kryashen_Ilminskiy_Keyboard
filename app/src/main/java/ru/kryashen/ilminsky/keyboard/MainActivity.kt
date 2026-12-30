@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16f), dp(20f), dp(16f), dp(28f))
         }
 
-        // Header card
         val headerCard = makeCard()
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -67,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         titleRow.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val ver = TextView(this).apply {
-            text = "v2.2"
+            text = "v2.3"
             setTextColor(Color.parseColor("#7CC4FF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(Typeface.DEFAULT_BOLD)
@@ -103,7 +102,6 @@ class MainActivity : AppCompatActivity() {
         headerCard.addView(btnRow)
         root.addView(headerCard, cardLp())
 
-        // Test input box
         val testCard = makeCard()
         testCard.addView(makeSectionTitle("Проверка клавиатуры"))
         val edit = EditText(this).apply {
@@ -121,7 +119,6 @@ class MainActivity : AppCompatActivity() {
         })
         root.addView(testCard, cardLp())
 
-        // Long-press order card
         val orderCard = makeCard()
         orderCard.addView(makeSectionTitle("Порядок при зажатии клавиши"))
         orderCard.addView(makeHintText("Например, на клавише «а» доступны кряшенская ӓ, татарская ә и спецсимвол Gboard %:"))
@@ -148,7 +145,6 @@ class MainActivity : AppCompatActivity() {
         orderCard.addView(orderGroup)
         root.addView(orderCard, cardLp())
 
-        // Glass theme card
         val themeCard = makeCard()
         themeCard.addView(makeSectionTitle("Стеклянная тема"))
         themeCard.addView(makeHintText("Отрисовка слоями без аппаратного размытия — без чёрных квадратов на любых экранах."))
@@ -169,7 +165,6 @@ class MainActivity : AppCompatActivity() {
         themeCard.addView(themeGroup)
         root.addView(themeCard, cardLp())
 
-        // Input toggles card
         val inputCard = makeCard()
         inputCard.addView(makeSectionTitle("Ввод и подсказки"))
         inputCard.addView(makeSwitchRow("Цифровой ряд сверху", prefs.showNumberRow) { prefs.showNumberRow = it })
@@ -180,7 +175,6 @@ class MainActivity : AppCompatActivity() {
         inputCard.addView(makeSwitchRow("Виброотклик клавиш", prefs.hapticEnabled) { prefs.hapticEnabled = it })
         root.addView(inputCard, cardLp())
 
-        // Ergonomics card (height + delay)
         val ergoCard = makeCard()
         ergoCard.addView(makeSectionTitle("Эргономика"))
 
@@ -221,7 +215,6 @@ class MainActivity : AppCompatActivity() {
         ergoCard.addView(delayGroup)
         root.addView(ergoCard, cardLp())
 
-        // Reference card for extra letters + dictionary reset
         val refCard = makeCard()
         refCard.addView(makeSectionTitle("Дополнительные буквы"))
         refCard.addView(

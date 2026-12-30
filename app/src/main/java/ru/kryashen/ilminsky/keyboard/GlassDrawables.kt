@@ -19,32 +19,41 @@ object GlassDrawables {
     ) {
         if (width <= 0f || height <= 0f) return
 
-        // 1. Opaque deep base gradient (alpha 255 -> prevents any black-square compositor bugs)
+        // 1. Strictly opaque deep base gradient (alpha = 255 -> zero black-square compositor bugs)
         paint.reset()
         paint.isAntiAlias = true
         paint.style = Paint.Style.FILL
         paint.shader = LinearGradient(
             0f, 0f, 0f, height,
             intArrayOf(palette.backdropTop, palette.backdropMid, palette.backdropBottom),
-            floatArrayOf(0f, 0.5f, 1f),
+            floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width, height, paint)
 
-        // 2. Soft ambient aurora/specular glass glow pools behind keys
-        val rLeft = maxOf(width, height) * 0.65f
+        // 2. Three-point soft ambient mesh glow so frosted keys show real depth & tint variation
+        val rLeft = maxOf(width, height) * 0.62f
         paint.shader = RadialGradient(
-            width * 0.18f, height * 0.18f, rLeft,
+            width * 0.16f, height * 0.15f, rLeft,
             intArrayOf(palette.backdropGlowLeft, 0x00000000),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width, height, paint)
 
-        val rRight = maxOf(width, height) * 0.62f
+        val rRight = maxOf(width, height) * 0.60f
         paint.shader = RadialGradient(
-            width * 0.86f, height * 0.82f, rRight,
+            width * 0.86f, height * 0.78f, rRight,
             intArrayOf(palette.backdropGlowRight, 0x00000000),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width, height, paint)
+
+        val rCenter = maxOf(width, height) * 0.50f
+        paint.shader = RadialGradient(
+            width * 0.52f, height * 0.92f, rCenter,
+            intArrayOf(palette.backdropGlowCenter, 0x00000000),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP
         )
@@ -65,16 +74,16 @@ object GlassDrawables {
         fillPaint: Paint,
         strokePaint: Paint
     ) {
-        // 1. Soft bottom drop shadow (drawn on Canvas, zero hardware elevation black boxes)
+        // 1. Soft bottom drop shadow drawn directly on Canvas (zero View elevation black boxes)
         fillPaint.reset()
         fillPaint.isAntiAlias = true
         fillPaint.style = Paint.Style.FILL
         fillPaint.color = palette.keyShadow
         val shadowRect = RectF(
             rect.left + 0.4f * dp,
-            rect.top + 1.5f * dp,
+            rect.top + 1.4f * dp,
             rect.right - 0.4f * dp,
-            rect.bottom + 1.8f * dp
+            rect.bottom + 1.9f * dp
         )
         canvas.drawRoundRect(shadowRect, radius, radius, fillPaint)
 
@@ -118,9 +127,9 @@ object GlassDrawables {
         canvas.drawRoundRect(rect, radius, radius, fillPaint)
         fillPaint.shader = null
 
-        // 3. Subtle upper-half specular glass sheen
+        // 3. Upper-half liquid glass specular sheen
         if (!isPressed) {
-            val sheenHeight = rect.height() * 0.44f
+            val sheenHeight = rect.height() * 0.46f
             val sheenRect = RectF(
                 rect.left + 1.0f * dp,
                 rect.top + 0.8f * dp,
@@ -131,7 +140,8 @@ object GlassDrawables {
                 sheenRect.left, sheenRect.top, sheenRect.left, sheenRect.bottom,
                 palette.keySpecularTop, 0x00FFFFFF, Shader.TileMode.CLAMP
             )
-            canvas.drawRoundRect(sheenRect, (radius - 1f * dp).coerceAtLeast(2f), (radius - 1f * dp).coerceAtLeast(2f), fillPaint)
+            val innerR = (radius - 1.2f * dp).coerceAtLeast(2f)
+            canvas.drawRoundRect(sheenRect, innerR, innerR, fillPaint)
             fillPaint.shader = null
         }
 
@@ -153,6 +163,29 @@ object GlassDrawables {
         )
         canvas.drawRoundRect(strokeRect, radius, radius, strokePaint)
         strokePaint.shader = null
+
+        // 5. Delicate top-edge specular catchlight line on letter/action keys
+        if (!isFunction && !isPressed && rect.width() > 22f * dp) {
+            strokePaint.reset()
+            strokePaint.isAntiAlias = true
+            strokePaint.style = Paint.Style.STROKE
+            strokePaint.strokeWidth = 0.85f * dp
+            val margin = radius * 0.65f
+            strokePaint.shader = LinearGradient(
+                rect.left + margin, rect.top, rect.right - margin, rect.top,
+                intArrayOf(0x00FFFFFF, palette.keyTopCatchlight, 0x00FFFFFF),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawLine(
+                rect.left + margin,
+                rect.top + 1.0f * dp,
+                rect.right - margin,
+                rect.top + 1.0f * dp,
+                strokePaint
+            )
+            strokePaint.shader = null
+        }
     }
 
     fun makeGlassCardDrawable(

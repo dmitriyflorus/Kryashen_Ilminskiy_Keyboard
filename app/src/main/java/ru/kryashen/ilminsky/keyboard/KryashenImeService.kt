@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -23,6 +24,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.WindowCompat
 import java.util.Locale
 
 class KryashenImeService : InputMethodService(), KeyboardListener {
@@ -32,7 +34,7 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
     private lateinit var wordSuggester: WordSuggester
     private var clipboardManager: ClipboardManager? = null
 
-    private var rootFrame: FrameLayout? = null
+    private var rootLayout: ImeRootLayout? = null
     private var topBarView: TopGlassBarView? = null
     private var contentStack: FrameLayout? = null
     private var keyboardView: GlassKeyboardView? = null
@@ -45,9 +47,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
     private var allowSuggestionsInField: Boolean = true
     private var lastSpaceTapTime: Long = 0L
 
-    // Fixed autocorrect undo state:
-    // When user presses Backspace right after autocorrect, revert to `original` and remember
-    // `suppressedAutoWord` so pressing Space again does NOT loop back into the unwanted replacement.
     private data class AutoCorrectionRecord(
         val original: String,
         val replacement: String,
@@ -72,6 +71,44 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
             }
         }
     }
+
+    /**
+     * Root layout that strictly locks IME height to the compact keyboard column height
+     * and forces the overlay to match exact (w, h) so the IME window NEVER expands to full screen.
+     */
+    private class ImeRootLayout(context: Context) : FrameLayout(context) {
+        var contentView: View? = null
+        var overlayView: View? = null
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val content = contentView
+            if (content == null) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                return
+            }
+            val wSize = MeasureSpec.getSize(widthMeasureSpec)
+            val childWSpec = MeasureSpec.makeMeasureSpec(wSize, MeasureSpec.EXACTLY)
+            val childHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            content.measure(childWSpec, childHSpec)
+
+            val w = content.measuredWidth
+            val h = content.measuredHeight
+            overlayView?.measure(
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            )
+            setMeasuredDimension(w, h)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val w = right - left
+            val h = bottom - top
+            contentView?.layout(0, 0, w, h)
+            overlayView?.layout(0, 0, w, h)
+        }
+    }
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -98,7 +135,12 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         val resolved = GlassThemes.resolve(this, prefs.glassTheme)
         palette = resolved
 
-        val frame = FrameLayout(this)
+        val frame = ImeRootLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -120,13 +162,14 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
             },
             onHaptic = { onHapticTick(false) }
         )
-        column.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (44 * dp).toInt()))
+        column.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (42 * dp).toInt()))
 
         val stack = FrameLayout(this)
 
         val kb = GlassKeyboardView(this).apply {
             listener = this@KryashenImeService
         }
+        val initialKbH = kb.computeDesiredHeightPx()
         stack.addView(kb, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val clipPanel = ClipboardPanelView(
@@ -144,7 +187,7 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         ).apply {
             visibility = View.GONE
         }
-        stack.addView(clipPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        stack.addView(clipPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, initialKbH))
 
         val emPanel = EmojiPanelView(
             context = this,
@@ -159,17 +202,19 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         ).apply {
             visibility = View.GONE
         }
-        stack.addView(emPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        stack.addView(emPanel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, initialKbH))
 
         column.addView(stack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         frame.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val overlay = KeyboardOverlayView(this)
-        frame.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        frame.contentView = column
+        frame.overlayView = overlay
         kb.overlayView = overlay
 
-        rootFrame = frame
+        rootLayout = frame
         topBarView = topBar
         contentStack = stack
         keyboardView = kb
@@ -186,10 +231,17 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         lastAutoCorrection = null
         suppressedAutoWord = null
         showPanel(ActivePanel.KEYBOARD)
-        reloadThemeAndConfig()
 
+        val inputClass = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+        if (inputClass == InputType.TYPE_CLASS_NUMBER || inputClass == InputType.TYPE_CLASS_PHONE) {
+            keyboardView?.setSymbolsMode()
+        } else {
+            keyboardView?.setLettersMode()
+        }
+
+        reloadThemeAndConfig()
         allowSuggestionsInField = shouldEnableSuggestions(info)
-        keyboardView?.setEnterGlyph(resolveEnterGlyph(info))
+        keyboardView?.setEnterKind(resolveEnterKind(info))
         updateAutoCap()
         refreshSuggestions()
     }
@@ -206,9 +258,22 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         }
     }
 
+    private fun syncSystemNavigationBar(resolved: GlassPalette) {
+        try {
+            val win = window?.window ?: return
+            win.navigationBarColor = resolved.backdropBottom
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                win.isNavigationBarContrastEnforced = false
+            }
+            WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars = !resolved.isDark
+        } catch (_: Exception) {
+        }
+    }
+
     private fun reloadThemeAndConfig() {
         val resolved = GlassThemes.resolve(this, prefs.glassTheme)
         palette = resolved
+        syncSystemNavigationBar(resolved)
         topBarView?.applyTheme(resolved)
         overlayView?.updatePalette(resolved)
         clipboardPanel?.applyTheme(resolved)
@@ -221,10 +286,10 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
             showNumberRow = prefs.showNumberRow,
             language = prefs.currentLanguage
         )
-        // Match panel heights to keyboard height cleanly
         val kbH = keyboardView?.computeDesiredHeightPx() ?: return
         clipboardPanel?.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kbH)
         emojiPanel?.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kbH)
+        rootLayout?.requestLayout()
     }
 
     private fun togglePanel(target: ActivePanel) {
@@ -238,6 +303,11 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
     private fun showPanel(panel: ActivePanel) {
         activePanel = panel
         overlayView?.dismissAll()
+        val kbH = keyboardView?.computeDesiredHeightPx()
+        if (kbH != null) {
+            clipboardPanel?.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kbH)
+            emojiPanel?.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kbH)
+        }
         keyboardView?.visibility = if (panel == ActivePanel.KEYBOARD) View.VISIBLE else View.INVISIBLE
         clipboardPanel?.visibility = if (panel == ActivePanel.CLIPBOARD) View.VISIBLE else View.GONE
         emojiPanel?.visibility = if (panel == ActivePanel.EMOJI) View.VISIBLE else View.GONE
@@ -273,15 +343,15 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         }
     }
 
-    private fun resolveEnterGlyph(info: EditorInfo?): String {
+    private fun resolveEnterKind(info: EditorInfo?): EnterKind {
         val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         return when (action) {
-            EditorInfo.IME_ACTION_SEARCH -> "🔍"
-            EditorInfo.IME_ACTION_SEND -> "➤"
-            EditorInfo.IME_ACTION_GO -> "→"
-            EditorInfo.IME_ACTION_NEXT -> "⇥"
-            EditorInfo.IME_ACTION_DONE -> "✓"
-            else -> "⏎"
+            EditorInfo.IME_ACTION_SEARCH -> EnterKind.SEARCH
+            EditorInfo.IME_ACTION_SEND -> EnterKind.SEND
+            EditorInfo.IME_ACTION_GO -> EnterKind.GO
+            EditorInfo.IME_ACTION_NEXT -> EnterKind.NEXT
+            EditorInfo.IME_ACTION_DONE -> EnterKind.DONE
+            else -> EnterKind.NEWLINE
         }
     }
 
@@ -335,12 +405,9 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         ic.commitText(suggestion.text + " ", 1)
         ic.endBatchEdit()
 
+        wordSuggester.learnWord(suggestion.text)
         if (suggestion.isVerbatim) {
-            // User explicitly confirmed their exact word -> remember it so autocorrect won't fight them
-            wordSuggester.learnWord(suggestion.text)
             suppressedAutoWord = null
-        } else {
-            wordSuggester.learnWord(suggestion.text)
         }
         lastAutoCorrection = null
         lastSpaceTapTime = System.currentTimeMillis()
@@ -356,7 +423,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         val word = currentWordBeforeCursor()
         if (word.length < 3) return false
 
-        // Critical fix: if the user already cancelled autocorrect for this word, NEVER replace it again!
         if (suppressedAutoWord != null && suppressedAutoWord.equals(word, ignoreCase = true)) {
             wordSuggester.learnWord(word)
             suppressedAutoWord = null
@@ -391,8 +457,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
                 suppressedAutoWord = null
             }
         } else {
-            // Typing a new character inside or starting a word:
-            // Clear suppressedAutoWord if user moved on to a different word
             if (suppressedAutoWord != null) {
                 val nextWord = currentWordBeforeCursor() + text
                 if (!nextWord.equals(suppressedAutoWord, ignoreCase = true)) {
@@ -410,7 +474,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         val ic = currentInputConnection ?: return
         val now = System.currentTimeMillis()
 
-        // Double-space -> ". "
         if (prefs.doubleSpacePeriod && now - lastSpaceTapTime in 40L..420L) {
             val before = ic.getTextBeforeCursor(3, 0)?.toString() ?: ""
             if (before.length >= 2 && before.last() == ' ' && before[before.length - 2].isLetterOrDigit()) {
@@ -441,7 +504,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
     override fun onBackspace() {
         val ic = currentInputConnection ?: return
 
-        // Fixed undo of last autocorrect: revert replacement -> original AND suppress re-replacing it!
         val last = lastAutoCorrection
         if (last != null) {
             val expected = last.replacement + last.separator
@@ -453,7 +515,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
                 ic.endBatchEdit()
                 lastAutoCorrection = null
                 suppressedAutoWord = last.original.lowercase(Locale.ROOT)
-                // Also learn the user's original word right away if >= 3 chars
                 wordSuggester.learnWord(last.original)
                 refreshSuggestions()
                 return
@@ -536,7 +597,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
     }
 
     override fun onShiftChanged(mode: ShiftMode) {
-        // State is owned by GlassKeyboardView
     }
 
     override fun onHapticTick(strong: Boolean) {
@@ -581,9 +641,50 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         }
     }
 
-    /**
-     * Sleek frosted glass top bar: switches cleanly between Tools row and 3-slot Trie Suggestions.
-     */
+    private class GlassIconButton(
+        context: Context,
+        private val kind: ToolbarIconKind,
+        private val paletteProvider: () -> GlassPalette
+    ) : View(context) {
+        private val dp = resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val p = paletteProvider()
+            val inset = 0.5f * dp
+            rect.set(inset, inset, width - inset, height - inset)
+            val radius = 10f * dp
+
+            paint.reset()
+            paint.isAntiAlias = true
+            paint.style = Paint.Style.FILL
+            paint.color = if (isPressed) p.chipAutoFill else p.chipFill
+            canvas.drawRoundRect(rect, radius, radius, paint)
+
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f * dp
+            paint.color = if (isPressed) p.chipAutoBorder else p.topBarBorder
+            canvas.drawRoundRect(rect, radius, radius, paint)
+
+            GlassIcons.drawToolbarIcon(
+                canvas,
+                width * 0.5f,
+                height * 0.5f,
+                dp,
+                p.textPrimary,
+                kind,
+                paint
+            )
+        }
+
+        override fun setPressed(pressed: Boolean) {
+            super.setPressed(pressed)
+            invalidate()
+        }
+    }
+
     private class TopGlassBarView(
         context: Context,
         private val onSuggestionClick: (Suggestion) -> Unit,
@@ -626,22 +727,14 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
             lastSuggestions = emptyList()
             removeAllViews()
 
-            val strokePx = (1 * dp).toInt().coerceAtLeast(1)
             val buttons = listOf(
-                "😊" to onEmojiClick,
-                "📋" to onClipboardClick,
-                "🌓" to onThemeCycleClick,
-                "⚙" to onSettingsClick
+                ToolbarIconKind.EMOJI to onEmojiClick,
+                ToolbarIconKind.CLIPBOARD to onClipboardClick,
+                ToolbarIconKind.THEME to onThemeCycleClick,
+                ToolbarIconKind.SETTINGS to onSettingsClick
             )
-            for ((icon, action) in buttons) {
-                val btn = TextView(context).apply {
-                    text = icon
-                    setTextColor(palette.textPrimary)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                    gravity = Gravity.CENTER
-                    background = GlassDrawables.makeGlassCardDrawable(
-                        palette.chipFill, palette.topBarBorder, 10f * dp, strokePx
-                    )
+            for ((kind, action) in buttons) {
+                val btn = GlassIconButton(context, kind) { palette }.apply {
                     setOnClickListener {
                         onHaptic()
                         action()
@@ -662,14 +755,7 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
 
             val strokePx = (1 * dp).toInt().coerceAtLeast(1)
 
-            val toolsBtn = TextView(context).apply {
-                text = "⊞"
-                setTextColor(palette.textSecondary)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                gravity = Gravity.CENTER
-                background = GlassDrawables.makeGlassCardDrawable(
-                    palette.chipFill, palette.topBarBorder, 10f * dp, strokePx
-                )
+            val toolsBtn = GlassIconButton(context, ToolbarIconKind.TOOLS_GRID) { palette }.apply {
                 setOnClickListener {
                     onHaptic()
                     onShowToolsClick()
@@ -714,7 +800,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            // Opaque top-edge continuation of the glass backdrop (prevents black gap above keyboard)
             bgPaint.reset()
             bgPaint.color = palette.backdropTop
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
@@ -722,7 +807,6 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
             bgPaint.color = palette.topBarBg
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-            // Crisp top specular hairline
             borderPaint.reset()
             borderPaint.color = palette.topBarBorder
             borderPaint.strokeWidth = 1f * dp

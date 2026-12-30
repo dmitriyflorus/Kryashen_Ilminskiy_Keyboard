@@ -38,10 +38,10 @@ class ClipboardPanelView(
         }
 
         backBtn.apply {
-            text = "⌨"
+            text = "←"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             gravity = Gravity.CENTER
-            setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
+            setPadding((12 * dp).toInt(), (5 * dp).toInt(), (12 * dp).toInt(), (5 * dp).toInt())
             setOnClickListener {
                 onHaptic()
                 onClose()
@@ -60,7 +60,7 @@ class ClipboardPanelView(
             text = "Очистить"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             gravity = Gravity.CENTER
-            setPadding((11 * dp).toInt(), (6 * dp).toInt(), (11 * dp).toInt(), (6 * dp).toInt())
+            setPadding((11 * dp).toInt(), (5 * dp).toInt(), (11 * dp).toInt(), (5 * dp).toInt())
             setOnClickListener {
                 onHaptic()
                 store.clearUnpinned()
