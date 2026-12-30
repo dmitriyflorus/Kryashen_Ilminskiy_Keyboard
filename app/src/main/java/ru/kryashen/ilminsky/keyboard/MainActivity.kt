@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         titleRow.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val ver = TextView(this).apply {
-            text = "v2.4"
+            text = "v2.5"
             setTextColor(Color.parseColor("#7CC4FF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(Typeface.DEFAULT_BOLD)
@@ -105,7 +105,7 @@ class MainActivity : AppCompatActivity() {
         val testCard = makeCard()
         testCard.addView(makeSectionTitle("Проверка клавиатуры"))
         val edit = EditText(this).apply {
-            hint = "Набери текст, проверь стекло, зажатие клавиш и «моли»..."
+            hint = "Введите текст для проверки..."
             setTextColor(Color.parseColor("#F4F7FC"))
             setHintTextColor(Color.parseColor("#7A8BA6"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)

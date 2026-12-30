@@ -1,8 +1,10 @@
 package ru.kryashen.ilminsky.keyboard
 
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -24,7 +26,12 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import java.util.Locale
 
 class KryashenImeService : InputMethodService(), KeyboardListener {
@@ -58,17 +65,140 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
     private enum class ActivePanel { KEYBOARD, CLIPBOARD, EMOJI }
     private var activePanel: ActivePanel = ActivePanel.KEYBOARD
 
+    private var lastCapturedClipKey: String? = null
+
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        val cm = clipboardManager ?: return@OnPrimaryClipChangedListener
-        val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
-        if (clip.itemCount > 0) {
-            val txt = clip.getItemAt(0).coerceToText(this)?.toString()
-            if (!txt.isNullOrBlank()) {
-                clipboardStore.add(txt)
-                if (activePanel == ActivePanel.CLIPBOARD) {
-                    clipboardPanel?.refresh()
+        captureCurrentClipboard()
+    }
+
+    private fun captureCurrentClipboard() {
+        val cm = clipboardManager ?: return
+        val clip = try {
+            cm.primaryClip
+        } catch (_: Exception) {
+            null
+        } ?: return
+        if (clip.itemCount <= 0) return
+
+        val item = clip.getItemAt(0)
+        val desc = clip.description
+        val ts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) desc?.timestamp ?: 0L else 0L
+        val uri = item.uri
+
+        if (uri != null) {
+            val mime = resolveImageMimeType(desc, uri)
+            if (mime != null) {
+                val key = "img|${uri}|$ts"
+                if (key == lastCapturedClipKey) return
+                lastCapturedClipKey = key
+                clipboardStore.addImageAsync(uri, mime) { saved ->
+                    if (saved && activePanel == ActivePanel.CLIPBOARD) {
+                        clipboardPanel?.refresh()
+                    }
+                }
+                return
+            }
+        }
+
+        val rawText = if (uri != null && item.text.isNullOrBlank()) {
+            null
+        } else {
+            item.coerceToText(this)?.toString()
+        }
+        if (!rawText.isNullOrBlank()) {
+            val key = "txt|${rawText.hashCode()}|${rawText.length}|$ts"
+            if (key == lastCapturedClipKey) return
+            lastCapturedClipKey = key
+            clipboardStore.add(rawText)
+            if (activePanel == ActivePanel.CLIPBOARD) {
+                clipboardPanel?.refresh()
+            }
+        }
+    }
+
+    private fun resolveImageMimeType(description: ClipDescription?, uri: Uri): String? {
+        val crType = try {
+            contentResolver.getType(uri)
+        } catch (_: Exception) {
+            null
+        }
+        if (crType != null && crType.startsWith("image/", ignoreCase = true)) {
+            return crType.lowercase(Locale.ROOT)
+        }
+        if (description != null) {
+            for (i in 0 until description.mimeTypeCount) {
+                val mt = description.getMimeType(i)
+                if (mt != null && mt.startsWith("image/", ignoreCase = true)) {
+                    return mt.lowercase(Locale.ROOT)
                 }
             }
+        }
+        return null
+    }
+
+    private fun commitClipboardImage(item: ClipItem): Boolean {
+        val ic = currentInputConnection ?: return false
+        val info = currentInputEditorInfo ?: return false
+
+        val supportedMimes = EditorInfoCompat.getContentMimeTypes(info)
+        if (supportedMimes.isEmpty()) {
+            Toast.makeText(this, "Это поле не поддерживает вставку изображений", Toast.LENGTH_SHORT).show()
+            return false
+        }
+
+        var file = clipboardStore.getImageFile(item)
+        if (file == null || !file.exists()) {
+            clipboardStore.delete(item.id)
+            clipboardPanel?.refresh()
+            return false
+        }
+
+        var commitMime = item.mimeType ?: "image/png"
+        val directMatch = supportedMimes.any { ClipDescription.compareMimeTypes(commitMime, it) }
+        if (!directMatch) {
+            val pngOk = supportedMimes.any { ClipDescription.compareMimeTypes("image/png", it) }
+            val jpgOk = supportedMimes.any { ClipDescription.compareMimeTypes("image/jpeg", it) }
+            if (pngOk || jpgOk) {
+                val targetMime = if (pngOk) "image/png" else "image/jpeg"
+                val converted = clipboardStore.createConvertedCopy(file, targetMime)
+                if (converted != null) {
+                    file = converted
+                    commitMime = targetMime
+                } else {
+                    Toast.makeText(this, "Не удалось подготовить изображение", Toast.LENGTH_SHORT).show()
+                    return false
+                }
+            } else {
+                Toast.makeText(this, "Это поле не поддерживает формат изображения", Toast.LENGTH_SHORT).show()
+                return false
+            }
+        }
+
+        return try {
+            val authority = "${packageName}.fileprovider"
+            val contentUri = FileProvider.getUriForFile(this, authority, file)
+            val targetPkg = info.packageName
+            if (!targetPkg.isNullOrBlank()) {
+                try {
+                    grantUriPermission(targetPkg, contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {
+                }
+            }
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+            } else {
+                0
+            }
+            val description = ClipDescription("Clipboard image", arrayOf(commitMime))
+            val contentInfo = InputContentInfoCompat(contentUri, description, null)
+            val committed = InputConnectionCompat.commitContent(ic, info, contentInfo, flags, null)
+            if (!committed) {
+                Toast.makeText(this, "Это поле не поддерживает вставку изображений", Toast.LENGTH_SHORT).show()
+            }
+            committed
+        } catch (_: Exception) {
+            Toast.makeText(this, "Ошибка вставки изображения", Toast.LENGTH_SHORT).show()
+            false
         }
     }
 
@@ -175,12 +305,20 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         val clipPanel = ClipboardPanelView(
             context = this,
             store = clipboardStore,
-            onPaste = { text ->
-                currentInputConnection?.commitText(text, 1)
-                lastAutoCorrection = null
-                suppressedAutoWord = null
-                showPanel(ActivePanel.KEYBOARD)
-                refreshSuggestions()
+            onPasteItem = { item ->
+                if (item.kind == ClipKind.IMAGE) {
+                    if (commitClipboardImage(item)) {
+                        lastAutoCorrection = null
+                        suppressedAutoWord = null
+                        showPanel(ActivePanel.KEYBOARD)
+                    }
+                } else {
+                    currentInputConnection?.commitText(item.text, 1)
+                    lastAutoCorrection = null
+                    suppressedAutoWord = null
+                    showPanel(ActivePanel.KEYBOARD)
+                    refreshSuggestions()
+                }
             },
             onClose = { showPanel(ActivePanel.KEYBOARD) },
             onHaptic = { onHapticTick(false) }
@@ -226,8 +364,14 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         return frame
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        captureCurrentClipboard()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        captureCurrentClipboard()
         lastAutoCorrection = null
         suppressedAutoWord = null
         showPanel(ActivePanel.KEYBOARD)
@@ -312,6 +456,7 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
         clipboardPanel?.visibility = if (panel == ActivePanel.CLIPBOARD) View.VISIBLE else View.GONE
         emojiPanel?.visibility = if (panel == ActivePanel.EMOJI) View.VISIBLE else View.GONE
         if (panel == ActivePanel.CLIPBOARD) {
+            captureCurrentClipboard()
             clipboardPanel?.refresh()
         }
     }
