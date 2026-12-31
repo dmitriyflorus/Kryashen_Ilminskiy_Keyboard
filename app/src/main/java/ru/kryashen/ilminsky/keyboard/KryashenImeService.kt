@@ -746,22 +746,34 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
 
     override fun onHapticTick(strong: Boolean) {
         if (!prefs.hapticEnabled) return
-        val ms = if (strong) 22L else 11L
+        val ms = if (strong) 14L else 6L
+        val amp = if (strong) 120 else 55
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                val amp = if (strong) 130 else 65
-                vm?.defaultVibrator?.vibrate(VibrationEffect.createOneShot(ms, amp))
+                vm?.defaultVibrator ?: return
             } else {
                 @Suppress("DEPRECATION")
-                val v = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val amp = if (strong) 130 else 65
-                    v.vibrate(VibrationEffect.createOneShot(ms, amp))
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val effectId = if (strong) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_TICK
+                val predefinedSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    vibrator.areAllEffectsSupported(effectId) != Vibrator.VIBRATION_EFFECT_SUPPORT_NO
                 } else {
-                    @Suppress("DEPRECATION")
-                    v.vibrate(ms)
+                    true
                 }
+                if (predefinedSupported) {
+                    vibrator.vibrate(VibrationEffect.createPredefined(effectId))
+                } else {
+                    vibrator.vibrate(VibrationEffect.createOneShot(ms, amp))
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(ms, amp))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(ms)
             }
         } catch (_: Exception) {
         }

@@ -1,12 +1,14 @@
 package ru.kryashen.ilminsky.keyboard
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import java.util.Locale
@@ -40,7 +42,7 @@ class GlassKeyboardView(context: Context) : View(context) {
     var listener: KeyboardListener? = null
     var overlayView: KeyboardOverlayView? = null
 
-    private var palette: GlassPalette = GlassThemes.resolve(context, GlassThemeId.OBSIDIAN)
+    private var palette: GlassPalette = GlassThemes.resolve(context, GlassThemeId.KRYASHEN)
     private var longPressOrder: LongPressOrder = LongPressOrder.LETTERS_FIRST
     private var longPressDelayMs: Long = 300L
     private var keyHeightScale: Float = 1.0f
@@ -77,10 +79,23 @@ class GlassKeyboardView(context: Context) : View(context) {
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
+    // Two-layer offscreen Bitmap cache:
+    // 1) cachedBackdropBitmap: opaque backdrop gradient + ambient glows + Suryaka weave
+    // 2) cachedKeyboardBitmap: backdrop + all unpressed keys
+    // On key press, only the single pressed key rect is blitted from backdrop and redrawn.
+    private var cachedBackdropBitmap: Bitmap? = null
+    private var cachedKeyboardBitmap: Bitmap? = null
+    private var cachedBackdropCanvas: Canvas? = null
+    private var cachedKeyboardCanvas: Canvas? = null
+    private var cachedBackdropDirty: Boolean = true
+    private var cachedKeyboardDirty: Boolean = true
+    private val clipRect = RectF()
+
     private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var activeKey: KeyBox? = null
     private var downX: Float = 0f
     private var downY: Float = 0f
+    private var downTimeMs: Long = 0L
     private var lastShiftTapTime: Long = 0L
 
     private var spaceTrackpadActive: Boolean = false
@@ -136,6 +151,23 @@ class GlassKeyboardView(context: Context) : View(context) {
         rebuildRows()
     }
 
+    private fun releaseCaches() {
+        cachedBackdropCanvas = null
+        cachedKeyboardCanvas = null
+        cachedBackdropBitmap?.recycle()
+        cachedBackdropBitmap = null
+        cachedKeyboardBitmap?.recycle()
+        cachedKeyboardBitmap = null
+        cachedBackdropDirty = true
+        cachedKeyboardDirty = true
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        cancelTimers()
+        releaseCaches()
+    }
+
     fun applyConfig(
         palette: GlassPalette,
         longPressOrder: LongPressOrder,
@@ -144,6 +176,8 @@ class GlassKeyboardView(context: Context) : View(context) {
         showNumberRow: Boolean,
         language: String
     ) {
+        val paletteChanged = this.palette != palette
+        val orderChanged = this.longPressOrder != longPressOrder
         val layoutChanged = this.showNumberRow != showNumberRow ||
             this.language != language ||
             this.keyHeightScale != keyHeightScale
@@ -154,6 +188,12 @@ class GlassKeyboardView(context: Context) : View(context) {
         this.showNumberRow = showNumberRow
         this.language = language
         overlayView?.updatePalette(palette)
+        if (paletteChanged) {
+            cachedBackdropDirty = true
+            cachedKeyboardDirty = true
+        } else if (orderChanged) {
+            cachedKeyboardDirty = true
+        }
         if (layoutChanged) {
             rebuildRows()
             requestLayout()
@@ -165,6 +205,7 @@ class GlassKeyboardView(context: Context) : View(context) {
     fun setEnterKind(kind: EnterKind) {
         if (enterKind != kind) {
             enterKind = kind
+            cachedKeyboardDirty = true
             invalidate()
         }
     }
@@ -172,6 +213,7 @@ class GlassKeyboardView(context: Context) : View(context) {
     fun setShift(mode: ShiftMode) {
         if (shiftMode != mode) {
             shiftMode = mode
+            cachedKeyboardDirty = true
             invalidate()
         }
     }
@@ -208,18 +250,19 @@ class GlassKeyboardView(context: Context) : View(context) {
             }
         }
         computeKeyRects(width, height)
+        cachedKeyboardDirty = true
         invalidate()
     }
 
     fun computeDesiredHeightPx(): Int {
         val baseRowDp = when {
-            symbolPage == 0 && showNumberRow -> 45f
-            else -> 51f
+            symbolPage == 0 && showNumberRow -> 49.5f
+            else -> 54.0f
         } * keyHeightScale
-        val numRowDp = if (symbolPage == 0 && showNumberRow) 36f * keyHeightScale else 0f
+        val numRowDp = if (symbolPage == 0 && showNumberRow) 39.5f * keyHeightScale else 0f
         val letterRowsCount = if (symbolPage == 0 && showNumberRow) rows.size - 1 else rows.size
         val verticalPadDp = 12f
-        val rowGapDp = 6f * (rows.size - 1).coerceAtLeast(0)
+        val rowGapDp = 5.6f * (rows.size - 1).coerceAtLeast(0)
         return ((numRowDp + letterRowsCount * baseRowDp + rowGapDp + verticalPadDp) * dp).toInt()
     }
 
@@ -232,22 +275,27 @@ class GlassKeyboardView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         computeKeyRects(w, h)
+        if (w != oldw || h != oldh) {
+            releaseCaches()
+        } else {
+            cachedKeyboardDirty = true
+        }
     }
 
     private fun computeKeyRects(w: Int, h: Int) {
         keyBoxes.clear()
         if (w <= 0 || h <= 0 || rows.isEmpty()) return
 
-        val padH = 4.2f * dp
-        val padTop = 5f * dp
-        val padBottom = 7f * dp
-        val gapX = 3.8f * dp
-        val gapY = 6.0f * dp
+        val padH = 3.6f * dp
+        val padTop = 5.0f * dp
+        val padBottom = 7.0f * dp
+        val gapX = 3.2f * dp
+        val gapY = 5.6f * dp
 
         val hasSeparateNumberRow = symbolPage == 0 && showNumberRow
         val availH = h - padTop - padBottom - gapY * (rows.size - 1).coerceAtLeast(0)
         val rowWeights = rows.indices.map { idx ->
-            if (hasSeparateNumberRow && idx == 0) 0.78f else 1.0f
+            if (hasSeparateNumberRow && idx == 0) 0.80f else 1.0f
         }
         val sumRowWeights = rowWeights.sum()
 
@@ -268,10 +316,15 @@ class GlassKeyboardView(context: Context) : View(context) {
         }
     }
 
-    private fun findKeyAt(x: Float, y: Float): KeyBox? {
+    private fun findKeyContaining(x: Float, y: Float): KeyBox? {
         for (box in keyBoxes) {
             if (box.rect.contains(x, y)) return box
         }
+        return null
+    }
+
+    private fun findKeyAt(x: Float, y: Float): KeyBox? {
+        findKeyContaining(x, y)?.let { return it }
         var best: KeyBox? = null
         var bestDist = Float.MAX_VALUE
         for (box in keyBoxes) {
@@ -366,6 +419,7 @@ class GlassKeyboardView(context: Context) : View(context) {
         activePointerId = pointerId
         downX = x
         downY = y
+        downTimeMs = SystemClock.uptimeMillis()
         spaceTrackpadActive = false
         spaceLastStepX = x
         backspaceSwipeConsumed = false
@@ -413,9 +467,11 @@ class GlassKeyboardView(context: Context) : View(context) {
 
         if (key.spec.action == KeyAction.SPACE) {
             val dxTotal = x - downX
-            if (!spaceTrackpadActive && abs(dxTotal) > 18f * dp) {
+            val dyTotal = y - downY
+            if (!spaceTrackpadActive && abs(dxTotal) > 16f * dp && abs(dxTotal) > abs(dyTotal) * 1.2f) {
                 spaceTrackpadActive = true
                 spaceLastStepX = x
+                invalidate()
             }
             if (spaceTrackpadActive) {
                 val stepPx = 15f * dp
@@ -431,7 +487,9 @@ class GlassKeyboardView(context: Context) : View(context) {
         }
 
         if (key.spec.action == KeyAction.BACKSPACE && !backspaceRepeating && !backspaceSwipeConsumed) {
-            if (downX - x > 46f * dp) {
+            val dxLeft = downX - x
+            val dyAbs = abs(y - downY)
+            if (dxLeft > 42f * dp && dxLeft > dyAbs * 1.2f) {
                 cancelTimers()
                 backspaceSwipeConsumed = true
                 listener?.onHapticTick(true)
@@ -440,13 +498,37 @@ class GlassKeyboardView(context: Context) : View(context) {
             return
         }
 
-        if (key.spec.action == KeyAction.CHAR && !key.rect.contains(x, y)) {
-            val over = findKeyAt(x, y)
+        if (key.spec.action == KeyAction.CHAR) {
+            val dx = x - downX
+            val dy = y - downY
+            val distSq = dx * dx + dy * dy
+
+            // 1. Ignore natural thumb micro-wobble (preserves tap accuracy and long-press stability)
+            val minSlideSlop = 12f * dp
+            if (distSq < minSlideSlop * minSlideSlop) return
+
+            // 2. Ignore fast lift-off drift during rapid typing
+            val elapsed = SystemClock.uptimeMillis() - downTimeMs
+            val fastDriftLimit = 24f * dp
+            if (elapsed < 130L && distSq < fastDriftLimit * fastDriftLimit) return
+
+            // 3. Hysteresis buffer around active key prevents accidental edge hopping
+            val hystX = 5.5f * dp
+            val hystY = 7.0f * dp
+            if (x >= key.rect.left - hystX && x <= key.rect.right + hystX &&
+                y >= key.rect.top - hystY && y <= key.rect.bottom + hystY
+            ) {
+                return
+            }
+
+            // 4. Require deliberate entry directly inside another character key
+            val over = findKeyContaining(x, y)
             if (over != null && over != key && over.spec.action == KeyAction.CHAR) {
                 cancelTimers()
                 activeKey = over
                 downX = x
                 downY = y
+                downTimeMs = SystemClock.uptimeMillis()
                 if (!over.spec.isFunction) {
                     overlayView?.showKeyPreview(displayLabel(over.spec), mapKeyRectToOverlay(over.rect))
                 } else {
@@ -515,6 +597,7 @@ class GlassKeyboardView(context: Context) : View(context) {
                     }
                     ShiftMode.CAPS_LOCK -> ShiftMode.LOWER
                 }
+                cachedKeyboardDirty = true
                 listener?.onShiftChanged(shiftMode)
                 invalidate()
             }
@@ -546,6 +629,7 @@ class GlassKeyboardView(context: Context) : View(context) {
     private fun consumeOneShotShift() {
         if (shiftMode == ShiftMode.UPPER_ONCE) {
             shiftMode = ShiftMode.LOWER
+            cachedKeyboardDirty = true
             listener?.onShiftChanged(shiftMode)
             invalidate()
         }
@@ -567,10 +651,10 @@ class GlassKeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun displayLabel(spec: KeySpec): String {
+    private fun displayLabel(spec: KeySpec, forCache: Boolean = false): String {
         return when (spec.action) {
             KeyAction.SPACE -> when {
-                spaceTrackpadActive -> "◀   Курсор   ▶"
+                !forCache && spaceTrackpadActive -> "◀   Курсор   ▶"
                 symbolPage != 0 -> "Пробел"
                 language == "en" -> "English"
                 else -> "Кряшенский"
@@ -582,88 +666,163 @@ class GlassKeyboardView(context: Context) : View(context) {
         }
     }
 
+    private fun ensureCaches(w: Int, h: Int, upper: Boolean): Boolean {
+        if (w <= 0 || h <= 0) return false
+        var bgBmp = cachedBackdropBitmap
+        var kbBmp = cachedKeyboardBitmap
+        if (bgBmp == null || bgBmp.isRecycled || bgBmp.width != w || bgBmp.height != h ||
+            kbBmp == null || kbBmp.isRecycled || kbBmp.width != w || kbBmp.height != h
+        ) {
+            releaseCaches()
+            try {
+                bgBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                kbBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                cachedBackdropBitmap = bgBmp
+                cachedKeyboardBitmap = kbBmp
+                cachedBackdropCanvas = Canvas(bgBmp)
+                cachedKeyboardCanvas = Canvas(kbBmp)
+                cachedBackdropDirty = true
+                cachedKeyboardDirty = true
+            } catch (_: OutOfMemoryError) {
+                releaseCaches()
+                return false
+            }
+        }
+
+        if (cachedBackdropDirty) {
+            val c = cachedBackdropCanvas ?: return false
+            GlassDrawables.drawOpaqueGlassBackdrop(c, w.toFloat(), h.toFloat(), palette, bgPaint, dp)
+            cachedBackdropDirty = false
+            cachedKeyboardDirty = true
+        }
+
+        if (cachedKeyboardDirty) {
+            val c = cachedKeyboardCanvas ?: return false
+            val bg = cachedBackdropBitmap ?: return false
+            c.drawBitmap(bg, 0f, 0f, null)
+            for (box in keyBoxes) {
+                drawSingleKey(c, box, isPressed = false, upper = upper, forCache = true)
+            }
+            cachedKeyboardDirty = false
+        }
+        return true
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        GlassDrawables.drawOpaqueGlassBackdrop(canvas, width.toFloat(), height.toFloat(), palette, bgPaint, dp)
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0) return
 
         val upper = isUppercaseActive()
 
-        for (box in keyBoxes) {
-            val spec = box.spec
-            val isPressed = activeKey == box
-            val isAction = spec.action == KeyAction.ENTER
-            val isActiveShift = spec.action == KeyAction.SHIFT && shiftMode != ShiftMode.LOWER
-            val keyRadius = when (spec.action) {
-                KeyAction.SPACE, KeyAction.ENTER -> 13.5f * dp
-                else -> 11.5f * dp
-            }
-
-            GlassDrawables.drawGlassKey(
-                canvas = canvas,
-                rect = box.rect,
-                radius = keyRadius,
-                palette = palette,
-                isFunction = spec.isFunction,
-                isAction = isAction,
-                isPressed = isPressed,
-                isActiveToggle = isActiveShift,
-                dp = dp,
-                fillPaint = fillPaint,
-                strokePaint = strokePaint
-            )
-
-            if (spec.action == KeyAction.SPACE && !isPressed) {
-                GlassDrawables.drawKryashenSpaceAccent(canvas, box.rect, palette, dp, strokePaint)
-            }
-
-            // Draw clean vector icons for special control keys (no colored emojis!)
-            when (spec.action) {
-                KeyAction.SHIFT -> {
-                    GlassIcons.drawShift(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.textPrimary, shiftMode, iconPaint)
-                    continue
+        if (ensureCaches(w, h, upper)) {
+            val kbBmp = cachedKeyboardBitmap
+            val bgBmp = cachedBackdropBitmap
+            if (kbBmp != null && !kbBmp.isRecycled) {
+                canvas.drawBitmap(kbBmp, 0f, 0f, null)
+                val pressed = activeKey
+                if (pressed != null && bgBmp != null && !bgBmp.isRecycled) {
+                    clipRect.set(
+                        (pressed.rect.left - 1.0f * dp).coerceAtLeast(0f),
+                        (pressed.rect.top - 1.0f * dp).coerceAtLeast(0f),
+                        (pressed.rect.right + 1.0f * dp).coerceAtMost(w.toFloat()),
+                        (pressed.rect.bottom + 2.6f * dp).coerceAtMost(h.toFloat())
+                    )
+                    val saveCount = canvas.save()
+                    canvas.clipRect(clipRect)
+                    canvas.drawBitmap(bgBmp, 0f, 0f, null)
+                    drawSingleKey(canvas, pressed, isPressed = true, upper = upper, forCache = false)
+                    canvas.restoreToCount(saveCount)
                 }
-                KeyAction.BACKSPACE -> {
-                    GlassIcons.drawBackspace(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.textPrimary, iconPaint)
-                    continue
-                }
-                KeyAction.SWITCH_LANG -> {
-                    GlassIcons.drawGlobe(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.textPrimary, iconPaint)
-                    continue
-                }
-                KeyAction.ENTER -> {
-                    GlassIcons.drawEnter(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.actionText, enterKind, iconPaint)
-                    continue
-                }
-                else -> {}
+                return
             }
-
-            // Hints on character keys (non-overlapping spacing even on 11-key rows)
-            val hasHints = spec.action == KeyAction.CHAR && !spec.isFunction &&
-                spec.hasLongPressItems()
-            if (hasHints) {
-                drawKeyHints(canvas, box.rect, spec, upper)
-            }
-
-            // Main glyph
-            val label = displayLabel(spec)
-            val paint = if (spec.isFunction) fnTextPaint else mainTextPaint
-            paint.color = when {
-                spec.action == KeyAction.SPACE -> palette.textSecondary
-                else -> palette.textPrimary
-            }
-            paint.textSize = when {
-                spec.action == KeyAction.SPACE -> 13f * sp
-                spec.label.length >= 3 -> 13f * sp
-                box.rowIndex == 0 && symbolPage == 0 && showNumberRow -> 16.5f * sp
-                hasHints -> 19.8f * sp
-                else -> 21.0f * sp
-            }
-
-            val fm = paint.fontMetrics
-            val yOffset = if (hasHints) 3.2f * dp else 0f
-            val ty = box.rect.centerY() - (fm.ascent + fm.descent) * 0.5f + yOffset
-            canvas.drawText(label, box.rect.centerX(), ty, paint)
         }
+
+        // Fallback direct rendering if offscreen cache could not be allocated
+        GlassDrawables.drawOpaqueGlassBackdrop(canvas, w.toFloat(), h.toFloat(), palette, bgPaint, dp)
+        for (box in keyBoxes) {
+            drawSingleKey(canvas, box, isPressed = (activeKey == box), upper = upper, forCache = false)
+        }
+    }
+
+    private fun drawSingleKey(
+        canvas: Canvas,
+        box: KeyBox,
+        isPressed: Boolean,
+        upper: Boolean,
+        forCache: Boolean
+    ) {
+        val spec = box.spec
+        val isAction = spec.action == KeyAction.ENTER
+        val isActiveShift = spec.action == KeyAction.SHIFT && shiftMode != ShiftMode.LOWER
+        val keyRadius = when (spec.action) {
+            KeyAction.SPACE, KeyAction.ENTER -> 13.5f * dp
+            else -> 11.5f * dp
+        }
+
+        GlassDrawables.drawGlassKey(
+            canvas = canvas,
+            rect = box.rect,
+            radius = keyRadius,
+            palette = palette,
+            isFunction = spec.isFunction,
+            isAction = isAction,
+            isPressed = isPressed,
+            isActiveToggle = isActiveShift,
+            dp = dp,
+            fillPaint = fillPaint,
+            strokePaint = strokePaint
+        )
+
+        if (spec.action == KeyAction.SPACE && !isPressed) {
+            GlassDrawables.drawKryashenSpaceAccent(canvas, box.rect, palette, dp, strokePaint)
+        }
+
+        when (spec.action) {
+            KeyAction.SHIFT -> {
+                GlassIcons.drawShift(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.textPrimary, shiftMode, iconPaint)
+                return
+            }
+            KeyAction.BACKSPACE -> {
+                GlassIcons.drawBackspace(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.textPrimary, iconPaint)
+                return
+            }
+            KeyAction.SWITCH_LANG -> {
+                GlassIcons.drawGlobe(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.textPrimary, iconPaint)
+                return
+            }
+            KeyAction.ENTER -> {
+                GlassIcons.drawEnter(canvas, box.rect.centerX(), box.rect.centerY(), dp, palette.actionText, enterKind, iconPaint)
+                return
+            }
+            else -> {}
+        }
+
+        val hasHints = spec.action == KeyAction.CHAR && !spec.isFunction &&
+            spec.hasLongPressItems()
+        if (hasHints) {
+            drawKeyHints(canvas, box.rect, spec, upper)
+        }
+
+        val label = displayLabel(spec, forCache)
+        val paint = if (spec.isFunction) fnTextPaint else mainTextPaint
+        paint.color = when {
+            spec.action == KeyAction.SPACE -> palette.textSecondary
+            else -> palette.textPrimary
+        }
+        paint.textSize = when {
+            spec.action == KeyAction.SPACE -> 13f * sp
+            spec.label.length >= 3 -> 13f * sp
+            box.rowIndex == 0 && symbolPage == 0 && showNumberRow -> 17.0f * sp
+            hasHints -> 20.2f * sp
+            else -> 21.4f * sp
+        }
+
+        val fm = paint.fontMetrics
+        val yOffset = if (hasHints) 3.4f * dp else 0f
+        val ty = box.rect.centerY() - (fm.ascent + fm.descent) * 0.5f + yOffset
+        canvas.drawText(label, box.rect.centerX(), ty, paint)
     }
 
     private fun drawKeyHints(canvas: Canvas, rect: RectF, spec: KeySpec, upper: Boolean) {
@@ -672,18 +831,16 @@ class GlassKeyboardView(context: Context) : View(context) {
         if (letterHint == null && symbolHint == null) return
 
         val padX = 2.8f * dp
-        val padY = 9.8f * dp
+        val padY = 10.0f * dp
 
         if (letterHint != null && symbolHint != null) {
             val letterFirst = longPressOrder == LongPressOrder.LETTERS_FIRST
 
-            // Left-top: extra letter
             hintTextPaint.textAlign = Paint.Align.LEFT
             hintTextPaint.textSize = (if (letterFirst) 8.4f else 7.4f) * sp
             hintTextPaint.color = if (letterFirst) palette.textHintPriority else palette.textHintMuted
             canvas.drawText(letterHint, rect.left + padX, rect.top + padY, hintTextPaint)
 
-            // Right-top: Gboard special symbol
             hintTextPaint.textAlign = Paint.Align.RIGHT
             hintTextPaint.textSize = (if (!letterFirst) 8.4f else 7.4f) * sp
             hintTextPaint.color = if (!letterFirst) palette.textHintPriority else palette.textHintMuted
