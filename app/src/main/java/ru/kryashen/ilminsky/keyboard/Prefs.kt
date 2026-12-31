@@ -31,7 +31,7 @@ class Prefs(context: Context) {
         context.applicationContext.getSharedPreferences("kryashen_kb_prefs", Context.MODE_PRIVATE)
 
     var glassTheme: GlassThemeId
-        get() = GlassThemeId.fromId(sp.getString("glass_theme", GlassThemeId.OBSIDIAN.id))
+        get() = GlassThemeId.fromId(sp.getString("glass_theme", GlassThemeId.KRYASHEN.id))
         set(value) = sp.edit().putString("glass_theme", value.id).apply()
 
     var longPressOrder: LongPressOrder

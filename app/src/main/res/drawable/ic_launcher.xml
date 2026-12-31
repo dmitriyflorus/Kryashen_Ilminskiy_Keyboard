@@ -1,32 +1,126 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <path
-        android:fillColor="#0D1320"
-        android:pathData="M24,6 L84,6 C93.94,6 102,14.06 102,24 L102,84 C102,93.94 93.94,102 84,102 L24,102 C14.06,102 6,93.94 6,84 L6,24 C6,14.06 14.06,6 24,6 Z" />
+    <!-- Outer rounded velvet-burgundy base -->
+    <path android:pathData="M24,6 L84,6 C93.94,6 102,14.06 102,24 L102,84 C102,93.94 93.94,102 84,102 L24,102 C14.06,102 6,93.94 6,84 L6,24 C6,14.06 14.06,6 24,6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="6"
+                android:startY="6"
+                android:endX="102"
+                android:endY="102"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF260D1A" />
+                <item android:offset="0.52" android:color="#FF150912" />
+                <item android:offset="1.0" android:color="#FF0B050C" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
+    <!-- Ruby radial glow -->
+    <path android:pathData="M24,6 L84,6 C93.94,6 102,14.06 102,24 L102,84 C102,93.94 93.94,102 84,102 L24,102 C14.06,102 6,93.94 6,84 L6,24 C6,14.06 14.06,6 24,6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="26"
+                android:centerY="24"
+                android:gradientRadius="64"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#72C81E3E" />
+                <item android:offset="1.0" android:color="#00C81E3E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Gold radial glow -->
+    <path android:pathData="M24,6 L84,6 C93.94,6 102,14.06 102,24 L102,84 C102,93.94 93.94,102 84,102 L24,102 C14.06,102 6,93.94 6,84 L6,24 C6,14.06 14.06,6 24,6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="84"
+                android:centerY="84"
+                android:gradientRadius="56"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#52C8922E" />
+                <item android:offset="1.0" android:color="#00C8922E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Outer subtle gold border -->
     <path
-        android:fillColor="#1C2942"
-        android:strokeColor="#66FFFFFF"
+        android:strokeColor="#58F5C469"
+        android:strokeWidth="1.4"
+        android:pathData="M24,6.7 L84,6.7 C93.55,6.7 101.3,14.45 101.3,24 L101.3,84 C101.3,93.55 93.55,101.3 84,101.3 L24,101.3 C14.45,101.3 6.7,93.55 6.7,84 L6.7,24 C6.7,14.45 14.45,6.7 24,6.7 Z" />
+
+    <!-- Inner frosted glass keycap -->
+    <path android:pathData="M34,19 L74,19 C82.28,19 89,25.72 89,34 L89,74 C89,82.28 82.28,89 74,89 L34,89 C25.72,89 19,82.28 19,74 L19,34 C19,25.72 25.72,19 34,19 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="19"
+                android:endX="54"
+                android:endY="89"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#46FFF2F4" />
+                <item android:offset="0.55" android:color="#28C82448" />
+                <item android:offset="1.0" android:color="#20681228" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Specular sheen -->
+    <path android:pathData="M34,20.2 L74,20.2 C81.6,20.2 87.8,26.4 87.8,34 L87.8,48 C70,42 38,42 20.2,48 L20.2,34 C20.2,26.4 26.4,20.2 34,20.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="20.2"
+                android:endX="54"
+                android:endY="48"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#30FFF8EE" />
+                <item android:offset="1.0" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Silver-gold keycap rim -->
+    <path
         android:strokeWidth="1.8"
-        android:pathData="M28,16 L80,16 C86.63,16 92,21.37 92,28 L92,80 C92,86.63 86.63,92 80,92 L28,92 C21.37,92 16,86.63 16,80 L16,28 C16,21.37 21.37,16 28,16 Z" />
+        android:pathData="M34,19 L74,19 C82.28,19 89,25.72 89,34 L89,74 C89,82.28 82.28,89 74,89 L34,89 C25.72,89 19,82.28 19,74 L19,34 C19,25.72 25.72,19 34,19 Z">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="54"
+                android:startY="19"
+                android:endX="54"
+                android:endY="89"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#E0FDE68A" />
+                <item android:offset="0.45" android:color="#B8F3E8EC" />
+                <item android:offset="1.0" android:color="#88E09F5A" />
+            </gradient>
+        </aapt:attr>
+    </path>
 
+    <!-- Umlaut dots -->
     <path
-        android:fillColor="#28FFFFFF"
-        android:pathData="M28,17 L80,17 C86,17 91,22 91,28 L91,48 C70,40 38,40 17,48 L17,28 C17,22 22,17 28,17 Z" />
+        android:fillColor="#FFF5C469"
+        android:pathData="M45.0,29.0 A4.0,4.0 0 1,0 45.0,37.0 A4.0,4.0 0 1,0 45.0,29.0 Z M63.0,29.0 A4.0,4.0 0 1,0 63.0,37.0 A4.0,4.0 0 1,0 63.0,29.0 Z" />
 
+    <!-- Capital А -->
     <path
-        android:fillColor="#7CC4FF"
-        android:pathData="M45,27 A4,4 0 1,0 45,35 A4,4 0 1,0 45,27 Z" />
-    <path
-        android:fillColor="#7CC4FF"
-        android:pathData="M63,27 A4,4 0 1,0 63,35 A4,4 0 1,0 63,27 Z" />
+        android:fillColor="#FFFFF9F5"
+        android:fillType="evenOdd"
+        android:pathData="M50.4,42.0 L57.6,42.0 L73.0,76.0 L65.4,76.0 L61.6,67.2 L46.4,67.2 L42.6,76.0 L35.0,76.0 Z M54.0,49.8 L48.8,61.6 L59.2,61.6 Z" />
 
+    <!-- Bottom suryaka diamond -->
     <path
-        android:fillColor="#F4F8FF"
-        android:pathData="M50.5,40 L57.5,40 L73,79 L65.5,79 L61.7,69 L46.3,69 L42.5,79 L35,79 Z M54,48.5 L48.6,63 L59.4,63 Z" />
+        android:fillColor="#DDF5C469"
+        android:pathData="M54,80.2 L56.4,82.6 L54,85.0 L51.6,82.6 Z" />
+    <path
+        android:fillColor="#CCF2E7EB"
+        android:pathData="M46.6,81.6 A1.0,1.0 0 1,0 46.6,83.6 A1.0,1.0 0 1,0 46.6,81.6 Z M61.4,81.6 A1.0,1.0 0 1,0 61.4,83.6 A1.0,1.0 0 1,0 61.4,81.6 Z" />
 </vector>

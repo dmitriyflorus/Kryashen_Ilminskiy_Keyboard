@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.KryashenKeyboard" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="android:statusBarColor">#0B0F17</item>
-        <item name="android:navigationBarColor">#0B0F17</item>
-        <item name="android:windowBackground">#0B0F17</item>
-        <item name="colorPrimary">#7CC4FF</item>
-        <item name="colorSecondary">#5EEAD4</item>
+        <item name="android:statusBarColor">#1C0C14</item>
+        <item name="android:navigationBarColor">#0D0810</item>
+        <item name="android:windowBackground">#140A12</item>
+        <item name="colorPrimary">#D62848</item>
+        <item name="colorSecondary">#F5C469</item>
+        <item name="colorControlActivated">#F5C469</item>
+        <item name="colorControlNormal">#99E4CFD5</item>
     </style>
 </resources>
