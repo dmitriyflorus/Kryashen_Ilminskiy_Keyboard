@@ -428,7 +428,8 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
             longPressDelayMs = prefs.longPressDelayMs,
             keyHeightScale = prefs.keyHeightScale,
             showNumberRow = prefs.showNumberRow,
-            language = prefs.currentLanguage
+            language = prefs.currentLanguage,
+            smartHitboxesEnabled = prefs.smartHitboxesEnabled
         )
         val kbH = keyboardView?.computeDesiredHeightPx() ?: return
         clipboardPanel?.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kbH)
@@ -513,13 +514,23 @@ class KryashenImeService : InputMethodService(), KeyboardListener {
 
     private fun isWordChar(ch: Char): Boolean = ch.isLetter() || ch == '\'' || ch == '’'
 
+    private fun updateSmartHitboxes(word: String) {
+        if (!prefs.smartHitboxesEnabled || !allowSuggestionsInField || word.isEmpty()) {
+            keyboardView?.setSmartNextLetterWeights(emptyMap())
+            return
+        }
+        val weights = wordSuggester.nextLetterWeights(word, prefs.currentLanguage)
+        keyboardView?.setSmartNextLetterWeights(weights)
+    }
+
     private fun refreshSuggestions() {
+        val word = if (allowSuggestionsInField) currentWordBeforeCursor() else ""
+        updateSmartHitboxes(word)
         if (!prefs.suggestionsEnabled || !allowSuggestionsInField) {
             currentSuggestions = emptyList()
             topBarView?.showToolbar()
             return
         }
-        val word = currentWordBeforeCursor()
         if (word.isEmpty()) {
             currentSuggestions = emptyList()
             topBarView?.showToolbar()

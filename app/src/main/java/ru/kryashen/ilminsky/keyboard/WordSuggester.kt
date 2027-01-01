@@ -89,25 +89,35 @@ class WordSuggester(context: Context) {
         }
     }
 
+    private val ruBaseAliases: Map<Char, Char> = mapOf(
+        'ӓ' to 'а', 'ә' to 'а',
+        'ӧ' to 'о', 'ө' to 'о',
+        'ӱ' to 'у', 'ү' to 'у',
+        'ҥ' to 'н', 'ң' to 'н',
+        'ӹ' to 'ы',
+        'ѣ' to 'е', 'ё' to 'е',
+        'і' to 'и',
+        'ѳ' to 'ф',
+        'ѵ' to 'в',
+        'һ' to 'х',
+        'җ' to 'ж',
+        'ъ' to 'ь'
+    )
+
+    private val enBaseAliases: Map<Char, Char> = mapOf(
+        'é' to 'e', 'è' to 'e', 'ê' to 'e', 'ë' to 'e',
+        'ü' to 'u', 'ú' to 'u', 'ù' to 'u',
+        'í' to 'i', 'ï' to 'i', 'î' to 'i',
+        'ö' to 'o', 'ó' to 'o', 'ô' to 'o',
+        'ä' to 'a', 'á' to 'a', 'à' to 'a',
+        'ß' to 's', 'ç' to 'c', 'ñ' to 'n'
+    )
+
     private val ruCoords: Map<Char, Pair<Float, Float>> = buildMap {
         "йцукенгшщзх".forEachIndexed { idx, ch -> put(ch, 0f to idx.toFloat()) }
         "фывапролджэ".forEachIndexed { idx, ch -> put(ch, 1f to idx.toFloat()) }
         "ячсмитьбю".forEachIndexed { idx, ch -> put(ch, 2f to (1.35f + idx.toFloat())) }
-        val aliases = mapOf(
-            'ӓ' to 'а', 'ә' to 'а',
-            'ӧ' to 'о', 'ө' to 'о',
-            'ӱ' to 'у', 'ү' to 'у',
-            'ҥ' to 'н', 'ң' to 'н',
-            'ӹ' to 'ы',
-            'ѣ' to 'е', 'ё' to 'е',
-            'і' to 'и',
-            'ѳ' to 'ф',
-            'ѵ' to 'в',
-            'һ' to 'х',
-            'җ' to 'ж',
-            'ъ' to 'ь'
-        )
-        for ((v, base) in aliases) {
+        for ((v, base) in ruBaseAliases) {
             get(base)?.let { put(v, it) }
         }
     }
@@ -367,5 +377,53 @@ class WordSuggester(context: Context) {
         }
 
         return out
+    }
+
+    /**
+     * Returns normalized [0..1] next-key continuation weights for the current word prefix,
+     * mapped to physical base keys on the keyboard (e.g. 'ӓ'/'ә' -> 'а', 'ӧ'/'ө' -> 'о').
+     * Returns emptyMap() if the prefix is not in the Trie so unknown/rare words are never biased.
+     */
+    fun nextLetterWeights(rawPrefix: String, language: String): Map<Char, Float> {
+        if (!loaded) return emptyMap()
+        val q = rawPrefix.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return emptyMap()
+
+        val isEn = language == "en"
+        val trie = if (isEn) enTrie else ruTrie
+        val aliases = if (isEn) enBaseAliases else ruBaseAliases
+
+        val rawFreq = HashMap<Char, Int>()
+        synchronized(trie) {
+            val node = trie.prefixNode(q) ?: return emptyMap()
+            if (node.children.isEmpty()) return emptyMap()
+            for ((ch, child) in node.children) {
+                val base = aliases[ch] ?: ch
+                if (!base.isLetter()) continue
+                val sub = child.maxSub
+                if (sub <= 0) continue
+                val prev = rawFreq[base] ?: 0
+                if (sub > prev) rawFreq[base] = sub
+            }
+        }
+        if (rawFreq.isEmpty()) return emptyMap()
+
+        var maxLog = 0.0
+        val logs = HashMap<Char, Double>(rawFreq.size)
+        for ((ch, freq) in rawFreq) {
+            val lg = ln(1.0 + freq.toDouble())
+            logs[ch] = lg
+            if (lg > maxLog) maxLog = lg
+        }
+        if (maxLog <= 0.0) return emptyMap()
+
+        val lengthScale = if (q.length == 1) 0.65f else 1.0f
+        val result = HashMap<Char, Float>(logs.size)
+        for ((ch, lg) in logs) {
+            val norm = (lg / maxLog).toFloat().coerceIn(0f, 1f)
+            val weight = ((0.40f + 0.60f * norm) * lengthScale).coerceIn(0.20f, 1.0f)
+            result[ch] = weight
+        }
+        return result
     }
 }

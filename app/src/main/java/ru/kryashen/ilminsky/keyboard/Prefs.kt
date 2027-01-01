@@ -50,6 +50,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autocorrect_enabled", true)
         set(value) = sp.edit().putBoolean("autocorrect_enabled", value).apply()
 
+    var smartHitboxesEnabled: Boolean
+        get() = sp.getBoolean("smart_hitboxes_enabled", true)
+        set(value) = sp.edit().putBoolean("smart_hitboxes_enabled", value).apply()
+
     var hapticEnabled: Boolean
         get() = sp.getBoolean("haptic_enabled", true)
         set(value) = sp.edit().putBoolean("haptic_enabled", value).apply()

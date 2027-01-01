@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 
 enum class ShiftMode {
     LOWER,
@@ -48,6 +49,8 @@ class GlassKeyboardView(context: Context) : View(context) {
     private var keyHeightScale: Float = 1.0f
     private var showNumberRow: Boolean = true
     private var language: String = "kryashen"
+    private var smartHitboxesEnabled: Boolean = true
+    private var smartNextLetterWeights: Map<Char, Float> = emptyMap()
     private var symbolPage: Int = 0
     var shiftMode: ShiftMode = ShiftMode.LOWER
         private set
@@ -174,7 +177,8 @@ class GlassKeyboardView(context: Context) : View(context) {
         longPressDelayMs: Long,
         keyHeightScale: Float,
         showNumberRow: Boolean,
-        language: String
+        language: String,
+        smartHitboxesEnabled: Boolean = true
     ) {
         val paletteChanged = this.palette != palette
         val orderChanged = this.longPressOrder != longPressOrder
@@ -187,6 +191,10 @@ class GlassKeyboardView(context: Context) : View(context) {
         this.keyHeightScale = keyHeightScale
         this.showNumberRow = showNumberRow
         this.language = language
+        this.smartHitboxesEnabled = smartHitboxesEnabled
+        if (!smartHitboxesEnabled) {
+            smartNextLetterWeights = emptyMap()
+        }
         overlayView?.updatePalette(palette)
         if (paletteChanged) {
             cachedBackdropDirty = true
@@ -216,6 +224,10 @@ class GlassKeyboardView(context: Context) : View(context) {
             cachedKeyboardDirty = true
             invalidate()
         }
+    }
+
+    fun setSmartNextLetterWeights(weights: Map<Char, Float>) {
+        smartNextLetterWeights = if (smartHitboxesEnabled) weights else emptyMap()
     }
 
     fun isInLettersMode(): Boolean = symbolPage == 0
@@ -323,8 +335,20 @@ class GlassKeyboardView(context: Context) : View(context) {
         return null
     }
 
-    private fun findKeyAt(x: Float, y: Float): KeyBox? {
-        findKeyContaining(x, y)?.let { return it }
+    private fun isSmartLetterKey(box: KeyBox): Boolean {
+        if (symbolPage != 0) return false
+        if (box.spec.action != KeyAction.CHAR || box.spec.isFunction) return false
+        if (showNumberRow && box.rowIndex == 0) return false
+        return box.spec.output.length == 1 && box.spec.output[0].isLetter()
+    }
+
+    private fun smartWeightFor(box: KeyBox): Float {
+        if (!isSmartLetterKey(box)) return 0f
+        val ch = box.spec.output[0].lowercaseChar()
+        return smartNextLetterWeights[ch] ?: 0f
+    }
+
+    private fun findNearestKeyGeometric(x: Float, y: Float): KeyBox? {
         var best: KeyBox? = null
         var bestDist = Float.MAX_VALUE
         for (box in keyBoxes) {
@@ -345,6 +369,83 @@ class GlassKeyboardView(context: Context) : View(context) {
             }
         }
         return if (bestDist <= (26f * dp) * (26f * dp)) best else null
+    }
+
+    private fun findKeyAt(x: Float, y: Float): KeyBox? {
+        val directHit = findKeyContaining(x, y)
+        val useSmart = smartHitboxesEnabled && symbolPage == 0 && smartNextLetterWeights.isNotEmpty()
+
+        if (directHit != null) {
+            // Never steal direct taps from control, punctuation, or number row keys
+            if (!useSmart || !isSmartLetterKey(directHit)) {
+                return directHit
+            }
+
+            // Inner protected core (72% width x 74% height) is sacred — center taps always hit directHit
+            val hw = directHit.rect.width() * 0.5f
+            val hh = directHit.rect.height() * 0.5f
+            val relX = if (hw > 0f) abs(x - directHit.rect.centerX()) / hw else 0f
+            val relY = if (hh > 0f) abs(y - directHit.rect.centerY()) / hh else 0f
+            if (relX <= 0.72f && relY <= 0.74f) {
+                return directHit
+            }
+
+            // Outer edge strip: allow a strongly predicted adjacent letter key to claim borderline slips
+            val maxBonus = 0.30f
+            val directWeight = smartWeightFor(directHit)
+            var bestBox = directHit
+            var bestScore = hypot(
+                (x - directHit.rect.centerX()) / directHit.rect.width(),
+                (y - directHit.rect.centerY()) / directHit.rect.height()
+            ) - maxBonus * directWeight
+
+            for (box in keyBoxes) {
+                if (box === directHit || !isSmartLetterKey(box)) continue
+                val w = smartWeightFor(box)
+                if (w <= directWeight + 0.15f) continue
+                val normDist = hypot(
+                    (x - box.rect.centerX()) / box.rect.width(),
+                    (y - box.rect.centerY()) / box.rect.height()
+                )
+                if (normDist > 0.88f) continue
+                val score = normDist - maxBonus * w
+                if (score < bestScore) {
+                    bestScore = score
+                    bestBox = box
+                }
+            }
+            return bestBox
+        }
+
+        // Tap landed in a gap or margin between keys
+        val nearest = findNearestKeyGeometric(x, y) ?: return null
+        if (!useSmart || !isSmartLetterKey(nearest)) {
+            return nearest
+        }
+
+        val maxBonus = 0.30f
+        var bestBox = nearest
+        var bestScore = hypot(
+            (x - nearest.rect.centerX()) / nearest.rect.width(),
+            (y - nearest.rect.centerY()) / nearest.rect.height()
+        ) - maxBonus * smartWeightFor(nearest)
+
+        for (box in keyBoxes) {
+            if (box === nearest || !isSmartLetterKey(box)) continue
+            val w = smartWeightFor(box)
+            if (w <= 0f) continue
+            val normDist = hypot(
+                (x - box.rect.centerX()) / box.rect.width(),
+                (y - box.rect.centerY()) / box.rect.height()
+            )
+            if (normDist > 0.90f) continue
+            val score = normDist - maxBonus * w
+            if (score < bestScore) {
+                bestScore = score
+                bestBox = box
+            }
+        }
+        return bestBox
     }
 
     private fun mapKeyRectToOverlay(keyRect: RectF): RectF {

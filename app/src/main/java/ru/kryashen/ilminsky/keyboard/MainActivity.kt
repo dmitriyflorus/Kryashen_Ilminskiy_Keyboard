@@ -124,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         titleRow.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val ver = TextView(this).apply {
-            text = "v2.7"
+            text = "v2.8"
             setTextColor(uiPalette.accent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(Typeface.DEFAULT_BOLD)
@@ -245,6 +245,7 @@ class MainActivity : AppCompatActivity() {
             Triple("Цифровой ряд сверху", prefs.showNumberRow) { v: Boolean -> prefs.showNumberRow = v },
             Triple("Подсказки слов (Trie)", prefs.suggestionsEnabled) { v: Boolean -> prefs.suggestionsEnabled = v },
             Triple("Автозамена опечаток по пробелу", prefs.autoCorrectEnabled) { v: Boolean -> prefs.autoCorrectEnabled = v },
+            Triple("Умные зоны нажатия (Trie)", prefs.smartHitboxesEnabled) { v: Boolean -> prefs.smartHitboxesEnabled = v },
             Triple("Автозаглавные в начале предложений", prefs.autoCapEnabled) { v: Boolean -> prefs.autoCapEnabled = v },
             Triple("Точка по двойному пробелу", prefs.doubleSpacePeriod) { v: Boolean -> prefs.doubleSpacePeriod = v },
             Triple("Виброотклик клавиш", prefs.hapticEnabled) { v: Boolean -> prefs.hapticEnabled = v }
